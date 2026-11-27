@@ -6,6 +6,8 @@ use App\Actions\RepairOrders\CalculateOrderTotalsAction;
 use App\Actions\RepairOrders\EstadoFinancieroAction;
 use App\Models\RepairOrder;
 use App\Models\RepairOrderStatus;
+use App\Support\PeriodoNegocio;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 
 class ExportController extends Controller
@@ -13,7 +15,7 @@ class ExportController extends Controller
     public function ordenesCSV(Request $request, CalculateOrderTotalsAction $calculator)
     {
         // Filtro por mes (default: mes actual)
-        $mes = $request->input('mes', now()->format('Y-m'));
+        $mes = $request->input('mes', Carbon::now(PeriodoNegocio::zona())->format('Y-m'));
         [$year, $month] = explode('-', $mes);
 
         $statusEntregado = RepairOrderStatus::where('slug', 'entregado')->first();

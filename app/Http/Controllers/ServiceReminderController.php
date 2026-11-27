@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\RepairOrder;
 use App\Models\ServiceReminder;
+use App\Support\PeriodoNegocio;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -17,7 +19,7 @@ class ServiceReminderController extends Controller
 
         $datos = $request->validate([
             'title'              => ['required', 'string', 'max:120'],
-            'recommended_date'   => ['nullable', 'date', 'after:today', 'before_or_equal:' . now()->addYears(3)->toDateString()],
+            'recommended_date'   => ['nullable', 'date', 'after:' . PeriodoNegocio::hoy(), 'before_or_equal:' . Carbon::now(PeriodoNegocio::zona())->addYears(3)->toDateString()],
             'recommended_mileage' => ['nullable', 'integer', 'min:0', 'max:2000000'],
             'notes'              => ['nullable', 'string', 'max:500'],
         ]);

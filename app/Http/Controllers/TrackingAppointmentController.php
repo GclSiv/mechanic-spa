@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AppointmentRequest;
 use App\Models\RepairOrder;
 use App\Models\Vehicle;
+use App\Support\PeriodoNegocio;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ class TrackingAppointmentController extends Controller
 
         $datos = $request->validate([
             'reason'         => ['required', 'string', 'in:' . implode(',', AppointmentRequest::MOTIVOS)],
-            'preferred_date' => ['required', 'date', 'after_or_equal:today', 'before_or_equal:' . now()->addDays(90)->toDateString()],
+            'preferred_date' => ['required', 'date', 'after_or_equal:' . PeriodoNegocio::hoy(), 'before_or_equal:' . PeriodoNegocio::hoyMas(90)],
             'preferred_time' => ['nullable', 'string', 'in:' . implode(',', AppointmentRequest::HORARIOS)],
             'notes'          => ['nullable', 'string', 'max:500'],
         ]);

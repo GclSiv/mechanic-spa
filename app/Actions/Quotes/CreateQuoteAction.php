@@ -6,6 +6,7 @@ use App\Actions\RepairOrders\CalculateOrderTotalsAction;
 use App\Models\Quote;
 use App\Models\QuoteItem;
 use App\Models\RepairOrder;
+use App\Support\PeriodoNegocio;
 use App\Support\TaxCalculator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -99,7 +100,7 @@ class CreateQuoteAction
                 'subtotal'        => $breakdown['subtotal'],
                 'tax'             => $breakdown['tax'],
                 'total'           => $breakdown['total'],
-                'valid_until'     => now()->addDays(self::VALID_DAYS)->toDateString(),
+                'valid_until'     => PeriodoNegocio::hoyMas(self::VALID_DAYS),
                 'notes'           => $notes,
             ]);
 

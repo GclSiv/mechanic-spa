@@ -148,7 +148,7 @@ class QuoteFollowUpController extends Controller
             'enviada'          => $enviada?->format('d/m/Y'),
             'dias'             => $q->status === Quote::ENVIADA && $enviada ? (int) $enviada->diffInDays(now()) : null,
             'vence'            => $q->valid_until?->format('d/m/Y'),
-            'vencida'          => $q->status === Quote::ENVIADA && $q->valid_until && $q->valid_until->isPast(),
+            'vencida'          => $q->status === Quote::ENVIADA && $q->isExpired(),
             'respuesta_por'    => $q->client_accepted_name ?? $q->approved_by_name,
             'respuesta_metodo' => $q->approval_method,
             'respondida'       => ($q->client_accepted_at ?? $q->approved_at ?? $q->rejected_at)?->format('d/m/Y H:i'),

@@ -5,6 +5,7 @@ namespace App\Actions\RepairOrders;
 use App\Models\Recepcion;
 use App\Models\RepairOrder;
 use App\Models\RepairOrderStatus;
+use App\Support\PeriodoNegocio;
 
 class CreateRepairOrderAction
 {
@@ -32,7 +33,7 @@ class CreateRepairOrderAction
             'mechanic_id'         => null,
             'status_id'           => $status?->id,
             'problem_description' => $recepcion->symptoms ?? '',
-            'entry_date'          => now(),
+            'entry_date'          => PeriodoNegocio::hoy(),
         ]);
     }
 }

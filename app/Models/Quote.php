@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Carbon;
+use App\Support\PeriodoNegocio;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -60,7 +60,7 @@ class Quote extends Model
 
     public function isExpired(): bool
     {
-        return $this->valid_until !== null && Carbon::today()->gt($this->valid_until);
+        return $this->valid_until !== null && $this->valid_until->toDateString() < PeriodoNegocio::hoy();
     }
 
     /**
