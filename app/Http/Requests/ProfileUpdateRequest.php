@@ -9,8 +9,6 @@ use Illuminate\Validation\Rule;
 class ProfileUpdateRequest extends FormRequest
 {
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
      */
     public function rules(): array
@@ -25,6 +23,15 @@ class ProfileUpdateRequest extends FormRequest
                 'max:255',
                 Rule::unique(User::class)->ignore($this->user()->id),
             ],
+            // Cambiar el correo exige la contraseña actual. Si el correo no cambia, el campo se ignora.
+            'current_password' => $this->correoCambia()
+                ? ['required', 'string', 'current_password']
+                : ['nullable'],
         ];
+    }
+
+    public function correoCambia(): bool
+    {
+        return $this->input('email') !== $this->user()->email;
     }
 }
