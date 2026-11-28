@@ -1,5 +1,5 @@
 <script setup>
-// Shell nuevo del Design System v1 (sidebar + contenido). Convive con AuthenticatedLayout hasta migrar las páginas.
+// Shell nuevo del Design System v1 (sidebar + contenido).
 // Los enlaces se muestran según el rol y los módulos que ya expone el backend. Nunca es la autoridad de acceso.
 import { computed, ref, watch } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
@@ -36,6 +36,8 @@ const ICONOS = {
     configuracion: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2',
     modulos: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
     trabajo: 'M14 7l3 3-8 8-3-3 8-8z',
+    cotizaciones: 'M7 3h7l5 5v13H7zM14 3v5h5M9 13h6M9 17h4',
+    categorias: 'M3 12V4h8l10 10-8 8zM7 8h.01',
 };
 
 // Owner/admin: estructura aprobada. "Usuarios" se omite hasta que exista ruta real.
@@ -47,18 +49,21 @@ const gruposAdmin = () => [
         { label: t('shell.recepcion'), href: route('recepcion.index'), activo: route().current('recepcion.*'), icono: 'recepcion' },
         { label: t('shell.taller'), href: route('repair-orders.index'), activo: route().current('repair-orders.index') || route().current('repair-orders.show'), icono: 'taller' },
         { label: t('shell.ordenes'), href: route('repair-orders.lista'), activo: route().current('repair-orders.lista'), icono: 'ordenes' },
+        { label: 'Seguimiento de cotizaciones', href: route('quotes.follow-up'), activo: route().current('quotes.follow-up*'), icono: 'cotizaciones' },
         { label: t('shell.citas'), href: route('citas.index'), activo: route().current('citas.*'), icono: 'citas' },
     ]},
     { titulo: t('shell.clientes'), items: [
         { label: t('shell.clientes'), href: route('clients.index'), activo: route().current('clients.*'), icono: 'clientes' },
+        { label: 'Importar clientes', href: route('clients.import.index'), activo: route().current('clients.import.*'), icono: 'clientes', visible: modulos.value.importar_clientes === true },
     ]},
     { titulo: t('shell.recursos'), items: [
         { label: t('shell.refacciones'), href: route('parts.index'), activo: route().current('parts.*'), icono: 'refacciones' },
+        { label: 'Categorías', href: route('categories.index'), activo: route().current('categories.*'), icono: 'categorias' },
         { label: t('shell.herramientas'), href: route('tools.index'), activo: route().current('tools.*'), icono: 'herramientas' },
         { label: t('shell.personal'), href: route('mechanics.index'), activo: route().current('mechanics.*'), icono: 'personal' },
     ]},
     { titulo: t('shell.finanzas'), items: [
-        { label: t('shell.caja'), href: route('finance.index'), activo: route().current('finance.*'), icono: 'caja', visible: modulos.value.caja === true },
+        { label: t('shell.caja'), href: route('finance.index'), activo: route().current('finance.*'), icono: 'caja' },
         { label: t('shell.reportes'), href: route('reports.index'), activo: route().current('reports.*'), icono: 'reportes', visible: modulos.value.reportes === true },
     ]},
     { titulo: t('shell.administracion'), items: [

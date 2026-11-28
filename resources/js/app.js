@@ -67,7 +67,6 @@ if ('serviceWorker' in navigator) {
 
 createInertiaApp({
     title: (title) => {
-        // El nombre dinámico se maneja en AuthenticatedLayout con <Head>
         // Aquí solo usamos el fallback para las páginas sin layout (login, etc.)
         return title ? (title.includes(appName) ? title : `${title} — ${appName}`) : appName;
     },

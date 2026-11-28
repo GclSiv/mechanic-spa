@@ -190,7 +190,6 @@ class EmpresaPrivacidadTest extends TestCase
 
         $settings = $response->inertiaProps('settings');
 
-        // AuthenticatedLayout debe mostrar la empresa configurada, nunca un valor heredado.
         $this->assertSame('Taller Real', $settings['company_name']);
         $this->assertNotSame('Taller Demo', $settings['company_name']);
         $this->assertSame('#123456', $settings['primary_color']);

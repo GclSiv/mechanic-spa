@@ -1,13 +1,16 @@
 <script setup>
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+// Categorías de refacciones (solo admin/owner). El backend valida y decide; la vista solo representa y envía.
+import AppShellLayout from '@/Layouts/AppShellLayout.vue';
+import PageHeader from '@/Components/UI/PageHeader.vue';
+import EmptyState from '@/Components/UI/EmptyState.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
-import { useForm, Link } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
 
-const props = defineProps({ categories: Array });
+const props = defineProps({ categories: { type: Array, default: () => [] } });
 
 // ── Modal crear / editar ──────────────────────────────────────────────
 const showModal  = ref(false);
@@ -54,89 +57,83 @@ function doDel() {
     });
     confirmDel.value = { show: false, category: null };
 }
+
+const enlaceBtn = 'ds-focus inline-flex h-control items-center justify-center rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-ink-secondary hover:bg-surface-2';
+const enlaceBtnPeligro = 'ds-focus inline-flex h-control items-center justify-center rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-danger-text hover:bg-surface-2';
 </script>
 
 <template>
-    <AuthenticatedLayout :title="$t('categories.titulo')">
-        <template #header>
-            <div class="flex items-center justify-between">
-                <h2 class="font-black text-xl text-[#10213E] uppercase tracking-wider">
-                    🏷️ {{ $t('categories.titulo') }}
-                </h2>
-                <div class="flex items-center gap-3">
-                    <!-- Volver a Inventario -->
-                    <Link :href="route('parts.index')"
-                        class="text-sm text-gray-500 hover:text-[#10213E] font-bold transition">
-                        ← {{ $t('inventario.titulo') }}
-                    </Link>
-                    <!-- Nueva categoría -->
-                    <button @click="openCreate"
-                        class="bg-[#10213E] hover:bg-blue-900 text-white font-bold py-2 px-4 rounded-lg shadow-md transition text-sm uppercase">
-                        + {{ $t('categories.nueva') }}
-                    </button>
-                </div>
-            </div>
-        </template>
+    <Head :title="t('categories.titulo')" />
 
-        <div class="py-8 min-h-screen">
-            <div class="max-w-4xl mx-auto sm:px-6 lg:px-8 space-y-4">
+    <AppShellLayout>
+        <PageHeader :title="t('categories.titulo')" :description="`${categories.length} ${t('categories.registradas')}`">
+            <Link :href="route('parts.index')" class="ds-focus inline-flex h-control items-center rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-ink-secondary hover:bg-surface-2">
+                {{ t('inventario.titulo') }}
+            </Link>
+            <button
+                type="button"
+                class="ds-focus inline-flex h-control items-center rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:bg-navy/90"
+                @click="openCreate"
+            >
+                {{ t('categories.nueva') }}
+            </button>
+        </PageHeader>
 
-                <!-- Tabla -->
-                <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-                    <div class="bg-[#10213E] px-6 py-3 flex justify-between items-center">
-                        <p class="text-white text-xs font-bold uppercase tracking-widest">
-                            {{ categories.length }} {{ $t('categories.registradas') }}
-                        </p>
-                    </div>
+        <EmptyState v-if="categories.length === 0" class="mt-6" :title="t('categories.sinRegistros')" />
 
-                    <div class="overflow-x-auto"><table class="w-full text-sm text-left">
-                        <thead class="bg-gray-50 text-gray-400 text-xs uppercase tracking-wider font-bold border-b">
-                            <tr>
-                                <th class="px-5 py-3">{{ $t('categories.nombre') }}</th>
-                                <th class="px-5 py-3">Slug</th>
-                                <th class="px-5 py-3 text-center">{{ $t('categories.refacciones') }}</th>
-                                <th class="px-5 py-3 text-center">{{ $t('categories.acciones') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-50">
-                            <tr v-for="cat in categories" :key="cat.id"
-                                class="hover:bg-gray-50 transition-colors">
-                                <td class="px-5 py-4">
-                                    <span class="inline-block bg-blue-100 text-blue-700 text-xs font-black px-2.5 py-1 rounded-full">
-                                        {{ cat.name }}
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 font-mono text-gray-400 text-xs">{{ cat.slug }}</td>
-                                <td class="px-5 py-4 text-center">
-                                    <span class="font-black text-[#10213E]">{{ cat.parts_count }}</span>
-                                    <span class="text-gray-400 text-xs ml-1">{{ $t('categories.partes') }}</span>
-                                </td>
-                                <td class="px-5 py-4">
-                                    <div class="flex justify-center gap-2">
-                                        <button @click="openEdit(cat)"
-                                            class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-3 py-1.5 rounded-lg text-xs transition">
-                                            ✏️ {{ $t('acciones.editar') }}
-                                        </button>
-                                        <button @click="askDelete(cat)"
-                                            class="bg-red-50 hover:bg-red-100 text-[#EE2857] font-bold px-3 py-1.5 rounded-lg text-xs transition">
-                                            ✕
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                            <tr v-if="categories.length === 0">
-                                <td colspan="4" class="px-6 py-12 text-center text-gray-300 italic">
-                                    {{ $t('categories.sinRegistros') }}
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table></div>
-                </div>
-
-            </div>
+        <!-- Escritorio: tabla -->
+        <div v-else class="mt-6 hidden overflow-x-auto rounded-xl border border-line bg-surface md:block">
+            <table class="w-full min-w-[560px] text-left text-ds-body">
+                <caption class="sr-only">{{ t('categories.titulo') }}</caption>
+                <thead class="border-b border-line bg-surface-2 text-ds-label font-semibold text-ink-secondary">
+                    <tr>
+                        <th scope="col" class="px-4 py-3">{{ t('categories.nombre') }}</th>
+                        <th scope="col" class="px-4 py-3">Slug</th>
+                        <th scope="col" class="px-4 py-3 text-right">{{ t('categories.refacciones') }}</th>
+                        <th scope="col" class="px-4 py-3 text-right">{{ t('categories.acciones') }}</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                    <tr v-for="cat in categories" :key="cat.id" class="hover:bg-surface-2">
+                        <td class="px-4 py-3 font-semibold text-navy">{{ cat.name }}</td>
+                        <td class="px-4 py-3 font-mono text-ds-caption text-ink-muted">{{ cat.slug }}</td>
+                        <td class="px-4 py-3 text-right">
+                            <span class="font-semibold tabular-nums text-ink">{{ cat.parts_count }}</span>
+                            <span class="ml-1 text-ds-caption text-ink-muted">{{ t('categories.partes') }}</span>
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="flex justify-end gap-2">
+                                <button type="button" :class="enlaceBtn" @click="openEdit(cat)">{{ t('acciones.editar') }}</button>
+                                <button type="button" :class="enlaceBtnPeligro" :aria-label="`${t('acciones.eliminar')} ${cat.name}`" @click="askDelete(cat)">{{ t('acciones.eliminar') }}</button>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
 
-        <!-- Modal Crear / Editar -->
+        <!-- Móvil: tarjetas -->
+        <ul v-if="categories.length > 0" class="mt-6 grid gap-3 md:hidden">
+            <li v-for="cat in categories" :key="cat.id" class="rounded-xl border border-line bg-surface p-4">
+                <p class="text-ds-section-title font-semibold text-navy">{{ cat.name }}</p>
+                <dl class="mt-3 grid grid-cols-2 gap-2 text-ds-caption">
+                    <div>
+                        <dt class="text-ink-muted">Slug</dt>
+                        <dd class="font-mono text-ink">{{ cat.slug }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-ink-muted">{{ t('categories.refacciones') }}</dt>
+                        <dd class="tabular-nums text-ink">{{ cat.parts_count }} {{ t('categories.partes') }}</dd>
+                    </div>
+                </dl>
+                <div class="mt-4 flex gap-2">
+                    <button type="button" :class="enlaceBtn" @click="openEdit(cat)">{{ t('acciones.editar') }}</button>
+                    <button type="button" :class="enlaceBtnPeligro" @click="askDelete(cat)">{{ t('acciones.eliminar') }}</button>
+                </div>
+            </li>
+        </ul>
+
+        <!-- Modal crear / editar -->
         <Teleport to="body">
             <Transition
                 enter-active-class="transition ease-out duration-200"
@@ -146,58 +143,55 @@ function doDel() {
                 leave-from-class="opacity-100"
                 leave-to-class="opacity-0"
             >
-                <div v-if="showModal"
-                    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-                    @click.self="closeModal">
-                    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
-                        <!-- Header -->
-                        <div class="bg-[#10213E] px-6 py-4 flex justify-between items-center">
-                            <h3 class="text-white font-black text-sm uppercase tracking-wider">
-                                {{ editTarget ? $t('categories.editar') : $t('categories.nueva') }}
-                            </h3>
-                            <button @click="closeModal" class="text-gray-400 hover:text-white transition text-xl">✕</button>
+                <div v-if="showModal" class="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4" @click.self="closeModal">
+                    <div role="dialog" aria-modal="true" aria-labelledby="titulo-categoria" class="w-full max-w-sm overflow-hidden rounded-xl border border-line bg-surface shadow-xl">
+                        <div class="flex items-center justify-between border-b border-line px-6 py-4">
+                            <h2 id="titulo-categoria" class="text-ds-section-title font-semibold text-ink">
+                                {{ editTarget ? t('categories.editar') : t('categories.nueva') }}
+                            </h2>
+                            <button type="button" class="ds-focus inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-2" aria-label="Cerrar" @click="closeModal">✕</button>
                         </div>
-                        <!-- Body -->
-                        <div class="p-6 space-y-4">
+
+                        <form class="space-y-4 p-6" novalidate @submit.prevent="submit">
                             <div>
-                                <label class="block text-xs font-bold text-gray-500 uppercase mb-1">
-                                    {{ $t('categories.nombre') }} *
-                                </label>
+                                <label for="nombre-categoria" class="block text-ds-label font-semibold text-ink">{{ t('categories.nombre') }} *</label>
                                 <input
+                                    id="nombre-categoria"
                                     v-model="form.name"
                                     type="text"
-                                    :placeholder="$t('categories.nombrePlaceholder')"
-                                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#10213E]"
-                                    @keyup.enter="submit"
+                                    :placeholder="t('categories.nombrePlaceholder')"
+                                    :aria-invalid="form.errors.name ? 'true' : 'false'"
+                                    :aria-describedby="form.errors.name ? 'error-categoria' : 'ayuda-categoria'"
+                                    class="ds-focus mt-1 h-control w-full rounded-lg border bg-surface px-3 text-ds-control text-ink"
+                                    :class="form.errors.name ? 'border-danger' : 'border-line'"
                                 />
-                                <p v-if="form.errors.name" class="text-red-500 text-xs mt-1">{{ form.errors.name }}</p>
-                                <p class="text-xs text-gray-400 mt-1">{{ $t('categories.slugAuto') }}</p>
+                                <p v-if="form.errors.name" id="error-categoria" role="alert" class="mt-1 text-ds-caption font-semibold text-danger-text">{{ form.errors.name }}</p>
+                                <p id="ayuda-categoria" class="mt-1 text-ds-caption text-ink-muted">{{ t('categories.slugAuto') }}</p>
                             </div>
-                        </div>
-                        <!-- Footer -->
-                        <div class="flex gap-3 px-6 pb-6">
-                            <button @click="closeModal"
-                                class="flex-1 border border-gray-200 text-gray-500 font-bold py-2.5 rounded-xl hover:bg-gray-50 transition text-sm">
-                                {{ $t('acciones.cancelar') }}
-                            </button>
-                            <button @click="submit" :disabled="form.processing"
-                                class="flex-1 bg-[#10213E] hover:bg-blue-900 disabled:opacity-50 text-white font-black py-2.5 rounded-xl transition text-sm">
-                                {{ form.processing ? '...' : $t('acciones.guardar') }}
-                            </button>
-                        </div>
+
+                            <div class="flex gap-3 pt-2">
+                                <button type="button" :class="[enlaceBtn, 'flex-1']" @click="closeModal">{{ t('acciones.cancelar') }}</button>
+                                <button
+                                    type="submit"
+                                    :disabled="form.processing"
+                                    class="ds-focus inline-flex h-control flex-1 items-center justify-center rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:bg-navy/90 disabled:opacity-40"
+                                >
+                                    {{ form.processing ? '…' : t('acciones.guardar') }}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             </Transition>
         </Teleport>
 
-        <!-- Confirmar eliminar -->
         <ConfirmModal
             :show="confirmDel.show"
-            :title="$t('categories.eliminarTitulo')"
-            :message="$t('categories.eliminarMsg')"
-            :confirm-text="$t('acciones.eliminar')"
+            :title="t('categories.eliminarTitulo')"
+            :message="t('categories.eliminarMsg')"
+            :confirm-text="t('acciones.eliminar')"
             @confirm="doDel"
             @cancel="confirmDel.show = false"
         />
-    </AuthenticatedLayout>
+    </AppShellLayout>
 </template>
