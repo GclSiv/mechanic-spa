@@ -20,7 +20,8 @@ class Setting extends Model
         'razon_social',
         'iva',          // 16.00 general o 8.00 zona fronteriza
         'rfc',
-        'regimen_fiscal',        // texto libre; el catálogo SAT no se maneja en esta fase
+        'regimen_fiscal',
+        'regimen_fiscal_code',       // código SAT de 3 caracteres (catálogo no cargado aún)
         'codigo_postal_fiscal',  // 5 dígitos
         'domicilio_fiscal',      // texto libre; el domicilio comercial sigue en address
         'address',

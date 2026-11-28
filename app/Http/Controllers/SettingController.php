@@ -34,10 +34,11 @@ class SettingController extends Controller
         $data = $request->validate([
             'company_name'    => 'required|string|max:255',
             'razon_social'    => 'nullable|string|max:255',
-            'rfc'             => 'nullable|string|max:13',
+            'rfc'             => 'nullable|string|min:12|max:13',
             'whatsapp'        => 'nullable|string|max:30',
             'website'         => 'nullable|url|max:255',
             'regimen_fiscal'       => 'nullable|string|max:150',
+            'regimen_fiscal_code'  => 'nullable|string|size:3',
             'codigo_postal_fiscal' => ['nullable', 'regex:/^\d{5}$/'],
             'domicilio_fiscal'     => 'nullable|string|max:500',
             'email'           => 'nullable|email|max:255',

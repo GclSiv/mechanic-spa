@@ -8,7 +8,14 @@ use Illuminate\Database\Eloquent\Model;
 class Client extends Model
 {
     use HasFactory; // 2. Activar el chip dentro de la clase
+
+    /** Tipos de cliente validados en aplicación (no enum de BD). Null = histórico sin determinar. */
+    public const TYPE_PHYSICAL = 'physical';
+    public const TYPE_BUSINESS = 'business';
+    public const TYPES = [self::TYPE_PHYSICAL, self::TYPE_BUSINESS];
+
     protected $fillable = [
+        'client_type', 'business_name',
         'first_name', 'last_name', 'email', 'phone', 'address', 'rfc', 'country', 'client_status_id',
     ];
 
@@ -22,6 +29,25 @@ class Client extends Model
                 ])->saveQuietly();
             }
         });
+    }
+
+    /** Persona moral: su nombre legal vive en business_name y no tiene apellido. */
+    public function isBusiness(): bool
+    {
+        return $this->client_type === self::TYPE_BUSINESS;
+    }
+
+    /**
+     * Nombre para mostrar: la razón social si es persona moral con business_name;
+     * en otro caso, nombre y apellido (omitiendo el apellido si es null).
+     */
+    public function displayName(): string
+    {
+        if ($this->isBusiness() && filled($this->business_name)) {
+            return trim((string) $this->business_name);
+        }
+
+        return trim(implode(' ', array_filter([$this->first_name, $this->last_name])));
     }
 
     public function fiscalProfiles()
