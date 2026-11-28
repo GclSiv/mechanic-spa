@@ -12,6 +12,7 @@ use App\Models\RepairOrder;
 use App\Models\RepairOrderStatus;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Support\PeriodoNegocio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -209,7 +210,7 @@ class PortalMobileFinalTest extends TestCase
         $this->cotizacion($orden, Quote::RECHAZADA);
         $this->cotizacion($orden, Quote::REEMPLAZADA);
         $this->cotizacion($orden, Quote::ENVIADA, Quote::KIND_PRINCIPAL, [
-            'valid_until' => now()->subDay()->toDateString(),
+            'valid_until' => PeriodoNegocio::hoyMas(-1),
         ]);
         $this->cotizacion($orden, Quote::BORRADOR);
 
