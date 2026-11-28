@@ -8,6 +8,7 @@ use App\Models\Quote;
 use App\Models\RepairOrder;
 use App\Models\RepairOrderStatus;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,13 +21,14 @@ use Illuminate\Support\Facades\DB;
  * - Saldo pendiente: saldo_autorizado de A2 para órdenes NO cerradas, al corte de hoy (no depende del rango).
  * - Órdenes creadas: repair_orders.created_at en el rango. Reparadas/entregadas: conteo por ESTADO ACTUAL de esas
  *   órdenes (no hay fecha de transición en el sistema; no son conteos del periodo).
+ * - Estado y mecánico: filtran SOLO el listado de órdenes (y su total). Los indicadores no se filtran por ellos.
  */
 class ReporteV2Action
 {
     /** Hasta 62 días se agrupa por día; más largo, por mes. */
     private const UMBRAL_DIAS_AGRUPACION = 62;
 
-    /** Límite de filas de la tabla de órdenes; el resto se indica como truncado. */
+    /** Límite de filas de la tabla de órdenes; el total real se reporta aparte en ordenes_total. */
     private const LIMITE_ORDENES = 300;
 
     public function __construct(private EstadosFinancierosOrdenesAction $lector) {}
@@ -47,6 +49,7 @@ class ReporteV2Action
         $saldoPendiente = $this->saldoPendienteActivas();
 
         $ordenes = $this->ordenes($inicio, $fin, $estadoId, $mecanicoId);
+        $ordenesTotal = $this->contarOrdenes($inicio, $fin, $estadoId, $mecanicoId);
         $conteos = $this->conteosOrdenes($inicio, $fin);
         $clientes = $this->clientes($inicio, $fin);
 
@@ -75,6 +78,7 @@ class ReporteV2Action
             'evolucion' => $this->evolucion($pagos, $desde, $hasta),
             'pagos' => $pagos->map(fn (Payment $p) => $this->filaPago($p))->values()->all(),
             'ordenes' => $ordenes,
+            'ordenes_total' => $ordenesTotal,
         ];
     }
 
@@ -138,11 +142,13 @@ class ReporteV2Action
             ->all();
     }
 
-    private function ordenes(Carbon $inicio, Carbon $fin, ?int $estadoId, ?int $mecanicoId): array
+    /**
+     * Consulta base del listado de órdenes: órdenes CREADAS en el rango, con estado y mecánico opcionales.
+     * Única fuente del filtro: el listado y su total usan exactamente la misma condición.
+     */
+    private function consultaOrdenes(Carbon $inicio, Carbon $fin, ?int $estadoId, ?int $mecanicoId): Builder
     {
-        $consulta = RepairOrder::query()
-            ->with(['recepcion.client:id,first_name,last_name', 'recepcion.vehicle:id,plate', 'status:id,name', 'quotes'])
-            ->whereBetween('created_at', [$inicio, $fin]);
+        $consulta = RepairOrder::query()->whereBetween('created_at', [$inicio, $fin]);
 
         if ($estadoId !== null) {
             $consulta->where('status_id', $estadoId);
@@ -151,7 +157,23 @@ class ReporteV2Action
             $consulta->where('mechanic_id', $mecanicoId);
         }
 
-        $ordenes = $consulta->orderByDesc('created_at')->limit(self::LIMITE_ORDENES)->get();
+        return $consulta;
+    }
+
+    /** Total real de órdenes que cumplen el filtro (sin el límite del listado). */
+    private function contarOrdenes(Carbon $inicio, Carbon $fin, ?int $estadoId, ?int $mecanicoId): int
+    {
+        return $this->consultaOrdenes($inicio, $fin, $estadoId, $mecanicoId)->count();
+    }
+
+    private function ordenes(Carbon $inicio, Carbon $fin, ?int $estadoId, ?int $mecanicoId): array
+    {
+        $ordenes = $this->consultaOrdenes($inicio, $fin, $estadoId, $mecanicoId)
+            ->with(['recepcion.client:id,first_name,last_name', 'recepcion.vehicle:id,plate', 'status:id,name', 'quotes'])
+            ->orderByDesc('created_at')
+            ->limit(self::LIMITE_ORDENES)
+            ->get();
+
         $estados = $ordenes->isEmpty() ? [] : $this->lector->execute($ordenes);
 
         return $ordenes->map(function (RepairOrder $o) use ($estados) {

@@ -286,4 +286,44 @@ class ReportsV2Test extends TestCase
             ->where('reporte.indicadores.ordenes_entregadas_actual', 0)
         );
     }
+
+    public function test_total_de_ordenes_respeta_el_filtro_de_estado(): void
+    {
+        $reparado = RepairOrderStatus::query()
+            ->firstOrCreate(['slug' => 'reparado'], ['name' => 'reparado', 'color_class' => 'bg-gray-500'])
+            ->id;
+
+        $this->orden('reparado')->forceFill(['created_at' => Carbon::create(2026, 11, 8, 9)])->saveQuietly();
+        $this->orden('reparado')->forceFill(['created_at' => Carbon::create(2026, 11, 9, 9)])->saveQuietly();
+        $this->orden('recibido')->forceFill(['created_at' => Carbon::create(2026, 11, 10, 9)])->saveQuietly();
+
+        $this->reporte(['estado_id' => $reparado])->assertInertia(fn ($page) => $page
+            ->where('reporte.ordenes_total', 2)
+            ->has('reporte.ordenes', 2)
+        );
+
+        $this->reporte()->assertInertia(fn ($page) => $page
+            ->where('reporte.ordenes_total', 3)
+            ->has('reporte.ordenes', 3)
+        );
+    }
+
+    public function test_listado_se_limita_a_300_pero_el_total_es_real(): void
+    {
+        for ($i = 0; $i < 301; $i++) {
+            $this->orden('recibido')->forceFill(['created_at' => Carbon::create(2026, 11, 12, 9)])->saveQuietly();
+        }
+
+        $this->reporte()->assertInertia(fn ($page) => $page
+            ->where('reporte.ordenes_total', 301)
+            ->has('reporte.ordenes', 300)
+            ->where('limite_ordenes', 300)
+        );
+    }
+
+    public function test_rango_mayor_a_dos_anios_se_rechaza_con_error_en_hasta(): void
+    {
+        $this->reporte(['desde' => '2020-01-01', 'hasta' => '2026-11-30'])
+            ->assertSessionHasErrors(['hasta']);
+    }
 }
