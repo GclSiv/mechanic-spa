@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Response;
 class ModuleEnabled
 {
     /**
-     * Uso en rutas: ->middleware('module:caja')
+     * Uso en rutas: ->middleware('module:reportes') (solo módulos opcionales de config/modules.php)
      * Si el módulo está apagado para esta instalación, responde 404.
      */
     public function handle(Request $request, Closure $next, string $module): Response

@@ -44,7 +44,7 @@ Route::middleware(['auth'])->group(function () {
     // ── Módulo de Cuentas / Finanzas (solo admin) ─────────────────────────
     Route::get('/cuentas', [\App\Http\Controllers\FinanceController::class, 'index'])
         ->name('finance.index')
-        ->middleware(['role:admin', 'module:caja']);
+        ->middleware('role:admin');
 
     // Dashboard Principal
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -240,9 +240,8 @@ Route::middleware(['auth'])->group(function () {
     // ========================================================
     // MÓDULO 8: REPORTES FINANCIEROS MENSUALES (solo admin)
     // ========================================================
-    Route::middleware('module:reportes')->prefix('reportes')
+    Route::middleware(['module:reportes', 'role:admin'])->prefix('reportes')
         ->name('reports.')
-        ->middleware('role:admin')
         ->group(function () {
             Route::get('/', [\App\Http\Controllers\FinancialReportController::class, 'index'])
                 ->name('index');

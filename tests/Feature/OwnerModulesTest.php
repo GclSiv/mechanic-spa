@@ -33,10 +33,10 @@ class OwnerModulesTest extends TestCase
         $this->assertTrue($owner->isOwner());
     }
 
-    public function test_modules_are_enabled_by_default(): void
+    public function test_optional_modules_are_enabled_by_default(): void
     {
-        $this->assertTrue(Modules::enabled('caja'));
         $this->assertTrue(Modules::enabled('reportes'));
+        $this->assertTrue(Modules::enabled('importar_clientes'));
     }
 
     public function test_disabling_a_module_hides_its_route_for_admins(): void
@@ -45,12 +45,12 @@ class OwnerModulesTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
 
         $this->actingAs($owner)->put(route('owner.modules.update'), [
-            'modules' => ['caja' => false, 'reportes' => true, 'importar_clientes' => true],
+            'modules' => ['reportes' => false, 'importar_clientes' => true],
         ])->assertRedirect();
 
-        $this->assertFalse(Modules::enabled('caja'));
+        $this->assertFalse(Modules::enabled('reportes'));
 
-        $this->actingAs($admin)->get('/cuentas')->assertNotFound();
+        $this->actingAs($admin)->get(route('reports.index'))->assertNotFound();
     }
 
     public function test_core_modules_are_not_affected_by_the_panel(): void

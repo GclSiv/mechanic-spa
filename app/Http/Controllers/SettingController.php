@@ -47,7 +47,7 @@ class SettingController extends Controller
             'primary_color'   => 'required|string|max:7',
             'secondary_color' => 'required|string|max:7',
             'clauses'         => 'required|string',
-            'logo'            => 'nullable|image|max:2048',
+            'logo'            => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'warranty_service_enabled' => 'boolean',
             'warranty_service_days'    => 'required|integer|min:0|max:3650',
             'warranty_service_km'      => 'nullable|integer|min:0|max:1000000',
