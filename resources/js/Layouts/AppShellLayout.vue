@@ -69,6 +69,7 @@ const gruposAdmin = () => [
     { titulo: t('shell.administracion'), items: [
         { label: t('shell.configuracion'), href: route('settings.edit'), activo: route().current('settings.*'), icono: 'configuracion' },
         { label: t('shell.modulos'), href: route('owner.modules.index'), activo: route().current('owner.modules.*'), icono: 'modulos', visible: esOwner.value },
+        { label: 'Importación histórica', href: route('historico.index'), activo: route().current('historico.*'), icono: 'clientes', visible: modulos.value.importar_clientes === true },
     ]},
 ];
 
@@ -98,10 +99,10 @@ const grupos = computed(() => {
         <!-- Sidebar: fijo desde 1024 px; panel desplegable por debajo -->
         <aside
             :class="menuAbierto ? 'flex' : 'hidden'"
-            class="fixed inset-y-0 left-0 z-50 w-sidebar flex-col bg-navy text-white lg:z-30 lg:flex"
+            class="fixed inset-y-0 left-0 z-50 h-screen w-sidebar flex-col overflow-hidden bg-navy text-white lg:z-30 lg:flex"
             aria-label="Navegación principal"
         >
-            <div class="flex items-center gap-3 px-5 pb-4 pt-6">
+            <div class="flex shrink-0 items-center gap-3 px-5 pb-4 pt-6">
                 <!-- El logo del taller es de tinta oscura: se presenta sobre una superficie clara para leerse en el sidebar navy. La imagen no se altera. -->
                 <div v-if="logoUrl" class="w-full rounded-xl bg-white px-3 py-3">
                     <img :src="logoUrl" :alt="nombreTaller" class="mx-auto block h-auto max-h-24 w-full object-contain" />
@@ -115,7 +116,7 @@ const grupos = computed(() => {
                 </template>
             </div>
 
-            <nav class="flex-1 overflow-y-auto px-3 pb-4" aria-label="Módulos">
+            <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6" aria-label="Módulos">
                 <div v-for="grupo in grupos" :key="grupo.titulo">
                     <p class="px-3 pb-1 pt-4 text-ds-sidebar-group uppercase tracking-wider text-white/60">{{ grupo.titulo }}</p>
                     <ul class="space-y-0.5">
@@ -137,7 +138,7 @@ const grupos = computed(() => {
                 </div>
             </nav>
 
-            <div class="border-t border-white/10 px-3 py-3">
+            <div class="shrink-0 border-t border-white/10 bg-navy px-3 py-3">
                 <p class="truncate px-3 text-ds-label text-white/80">{{ auth.user?.name }}</p>
                 <div class="mt-1 space-y-0.5">
                     <Link :href="route('profile.edit')" class="ds-focus block whitespace-nowrap rounded-lg px-3 py-2 text-ds-control text-white/75 hover:bg-white/10 hover:text-white">{{ t('shell.miPerfil') }}</Link>

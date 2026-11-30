@@ -76,4 +76,55 @@ class Client extends Model
     {
         return $this->hasMany(ClientPhoto::class);
     }
+
+    /** Órdenes legacy importadas del histórico (FK legacy_service_orders.client_id, nullOnDelete). */
+    public function legacyServiceOrders()
+    {
+        return $this->hasMany(LegacyServiceOrder::class);
+    }
+
+    /** Solicitudes de cita (FK appointment_requests.client_id, nullOnDelete). */
+    public function appointmentRequests()
+    {
+        return $this->hasMany(AppointmentRequest::class);
+    }
+
+    /** Recordatorios de servicio (FK service_reminders.client_id, nullOnDelete). */
+    public function serviceReminders()
+    {
+        return $this->hasMany(ServiceReminder::class);
+    }
+
+    /**
+     * Conteo de registros relacionados que bloquean la eliminación directa del cliente.
+     * La protección vive aquí (aplicación), no en cascadas de BD: algunas FK borran en cascada
+     * y otras dejan referencias en NULL o huérfanas (legacy_import_references no tiene FK).
+     *
+     * @return array<string, int> solo las categorías con registros, por etiqueta técnica
+     */
+    public function historialRelacionado(): array
+    {
+        $conteos = [
+            'vehicles'                 => $this->vehicles()->count(),
+            'recepcions'               => $this->recepciones()->count(),
+            'repair_orders'            => $this->repairOrders()->count(),
+            'client_fiscal_profiles'   => $this->fiscalProfiles()->count(),
+            'client_photos'            => $this->photos()->count(),
+            'legacy_service_orders'    => $this->legacyServiceOrders()->count(),
+            'appointment_requests'     => $this->appointmentRequests()->count(),
+            'service_reminders'        => $this->serviceReminders()->count(),
+            'legacy_import_references' => LegacyImportReference::query()
+                ->where('target_type', 'client')
+                ->where('target_id', (string) $this->id)
+                ->count(),
+        ];
+
+        return array_filter($conteos, fn (int $n) => $n > 0);
+    }
+
+    /** true si el cliente tiene cualquier historial relacionado; en ese caso no se elimina directamente. */
+    public function tieneHistorial(): bool
+    {
+        return $this->historialRelacionado() !== [];
+    }
 }

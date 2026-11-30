@@ -10,6 +10,8 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Carbon\Carbon;
 use Inertia\Inertia;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\UpdateClientRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Barryvdh\DomPDF\Facade\Pdf;
 
@@ -119,6 +121,8 @@ class ClientController extends Controller
 
         $servicios = $this->serviciosDelCliente($client, $lector);
 
+        $historial = $client->historialRelacionado();
+
         return Inertia::render('Clients/Show', [
             'client' => [
                 'id'            => $client->id,
@@ -141,6 +145,11 @@ class ClientController extends Controller
                 'ordenes'       => $client->repair_orders_count,
                 'ultima_visita' => $fmt($client->recepciones_max_created_at),
             ],
+            'permisos' => [
+                'editar'   => auth()->user()?->can('update', $client) ?? false,
+                'eliminar' => (auth()->user()?->can('delete', $client) ?? false) && $historial === [],
+            ],
+            'historial' => $historial,
             'resumen_financiero' => $resumenFinanciero,
             'servicios' => $servicios,
             'vehiculos' => $vehiculos->map(fn ($v) => [
@@ -238,6 +247,76 @@ class ClientController extends Controller
     private function sumarEstados(array $estados, string $campo): float
     {
         return round(array_sum(array_column($estados, $campo)), 2);
+    }
+
+    /** Formulario de edición del cliente (solo admin/owner). Datos reales de la tabla clients. */
+    public function edit(Client $client)
+    {
+        $this->authorize('update', $client);
+
+        return Inertia::render('Clients/Edit', [
+            'client' => [
+                'id'            => $client->id,
+                'client_number' => $client->client_number,
+                'client_type'   => $client->client_type,
+                'business_name' => $client->business_name,
+                'first_name'    => $client->first_name,
+                'last_name'     => $client->last_name,
+                'phone'         => $client->phone,
+                'email'         => $client->email,
+                'address'       => $client->address,
+                'rfc'           => $client->rfc,
+                'country'       => $client->country,
+            ],
+            'tipos' => Client::TYPES,
+        ]);
+    }
+
+    /** Actualiza los datos del cliente. Validación y reglas de RFC en UpdateClientRequest. */
+    public function update(UpdateClientRequest $request, Client $client)
+    {
+        $this->authorize('update', $client);
+
+        $client->update($request->validated());
+
+        return redirect()
+            ->route('clients.show', $client)
+            ->with('success', 'Cliente actualizado correctamente.');
+    }
+
+    /**
+     * Elimina el cliente solo si no tiene historial relacionado.
+     * El historial se revisa en aplicación (no se confía en cascadas de BD) dentro de una transacción.
+     */
+    public function destroy(Client $client)
+    {
+        $this->authorize('delete', $client);
+
+        $bloqueado = DB::transaction(function () use ($client) {
+            $cliente = Client::query()->whereKey($client->id)->lockForUpdate()->first();
+
+            if (! $cliente) {
+                return true;
+            }
+
+            if ($cliente->tieneHistorial()) {
+                return true;
+            }
+
+            $cliente->delete();
+
+            return false;
+        });
+
+        if ($bloqueado) {
+            return back()->withErrors([
+                'delete' => 'Este cliente tiene historial relacionado y no puede eliminarse directamente.',
+            ]);
+        }
+
+        return redirect()
+            ->route('clients.index')
+            ->with('success', 'Cliente eliminado correctamente.');
     }
 
     public function print($id)

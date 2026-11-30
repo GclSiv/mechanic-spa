@@ -7,7 +7,7 @@ import PageHeader from '@/Components/UI/PageHeader.vue';
 import ContentTabs from '@/Components/UI/ContentTabs.vue';
 import EmptyState from '@/Components/UI/EmptyState.vue';
 import CotizacionesResumen from '@/Components/Clients/CotizacionesResumen.vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
@@ -16,7 +16,17 @@ const props = defineProps({
     vehiculos: { type: Array, default: () => [] },
     resumen_financiero: { type: Object, default: () => ({}) },
     servicios: { type: Object, default: null },
+    permisos:  { type: Object, default: () => ({}) },
+    historial: { type: Object, default: () => ({}) },
 });
+
+const page = usePage();
+const errorEliminar = computed(() => page.props.errors?.delete ?? null);
+
+const eliminarCliente = () => {
+    if (!window.confirm('¿Eliminar este cliente? Esta acción no se puede deshacer.')) return;
+    router.delete(route('clients.destroy', props.client.id));
+};
 
 const { t } = useI18n();
 
@@ -66,11 +76,18 @@ const claseEstado = (estado) => estado?.color_class ?? 'bg-surface-2 text-ink-se
         </Link>
 
         <PageHeader class="mt-3" :title="nombre() || '—'" :description="t('clientesUi.clienteNumero', { n: dato(client.client_number) })">
-            <Link
-                :href="route('recepcion.create', { client_id: client.id })"
-                class="ds-focus inline-flex h-control items-center rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:bg-navy/90"
-            >{{ t('clientesUi.nuevaRecepcion') }}</Link>
+            <div class="flex flex-wrap gap-2">
+                <Link v-if="permisos.editar" :href="route('clients.edit', client.id)" class="ds-focus inline-flex h-control items-center rounded-lg border border-line bg-surface px-4 text-ds-control font-semibold text-navy hover:bg-surface-2">Editar</Link>
+                <Link
+                    :href="route('recepcion.create', { client_id: client.id })"
+                    class="ds-focus inline-flex h-control items-center rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:bg-navy/90"
+                >{{ t('clientesUi.nuevaRecepcion') }}</Link>
+                <button v-if="permisos.eliminar" type="button" @click="eliminarCliente" class="ds-focus inline-flex h-control items-center rounded-lg border border-danger-text/40 bg-danger-soft px-4 text-ds-control font-semibold text-danger-text hover:opacity-90">Eliminar</button>
+            </div>
         </PageHeader>
+
+        <p v-if="errorEliminar" class="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-ds-body text-danger-text">{{ errorEliminar }}</p>
+        <p v-else-if="permisos.editar && Object.keys(historial).length" class="mt-3 text-ds-label text-ink-muted">Este cliente tiene historial relacionado y no puede eliminarse directamente.</p>
 
         <!-- Datos de contacto: siempre visibles para admin/owner (la protección vive en el backend) -->
         <dl class="mt-6 grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 rounded-xl border border-line bg-surface p-4 text-ds-body sm:grid-cols-3">

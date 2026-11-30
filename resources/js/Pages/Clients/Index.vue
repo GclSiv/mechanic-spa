@@ -119,6 +119,7 @@ const vehiculoEtiqueta = (v) => [v.display_brand, v.display_model].filter(Boolea
                             <td class="px-4 py-3">
                                 <div class="flex flex-wrap justify-end gap-2">
                                     <Link :href="route('clients.show', c.id)" class="ds-focus inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-navy hover:bg-surface-2">{{ t('clientesUi.verExpediente') }}</Link>
+                                    <Link :href="route('clients.edit', c.id)" class="ds-focus inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-navy hover:bg-surface-2">Editar</Link>
                                     <Link :href="route('recepcion.create', { client_id: c.id })" class="ds-focus inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control text-ink-secondary hover:bg-surface-2">{{ t('clientesUi.nuevaRecepcion') }}</Link>
                                 </div>
                             </td>
@@ -144,6 +145,7 @@ const vehiculoEtiqueta = (v) => [v.display_brand, v.display_model].filter(Boolea
                     </ul>
                     <div class="mt-3 flex flex-wrap gap-2">
                         <Link :href="route('clients.show', c.id)" class="ds-focus inline-flex h-control-compact items-center rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-navy hover:bg-surface-2">{{ t('clientesUi.verExpediente') }}</Link>
+                        <Link :href="route('clients.edit', c.id)" class="ds-focus inline-flex h-control-compact items-center rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-navy hover:bg-surface-2">Editar</Link>
                         <Link :href="route('recepcion.create', { client_id: c.id })" class="ds-focus inline-flex h-control-compact items-center rounded-lg border border-line bg-surface px-3 text-ds-control text-ink-secondary hover:bg-surface-2">{{ t('clientesUi.nuevaRecepcion') }}</Link>
                     </div>
                 </li>

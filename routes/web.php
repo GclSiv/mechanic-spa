@@ -68,6 +68,22 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin')
         ->name('clients.show');
 
+    // Administración de clientes (solo admin/owner; la policy ClientPolicy valida update/delete).
+    Route::get('/clientes/{client}/editar', [\App\Http\Controllers\ClientController::class, 'edit'])
+        ->whereNumber('client')
+        ->middleware('role:admin')
+        ->name('clients.edit');
+
+    Route::match(['put', 'patch'], '/clientes/{client}', [\App\Http\Controllers\ClientController::class, 'update'])
+        ->whereNumber('client')
+        ->middleware('role:admin')
+        ->name('clients.update');
+
+    Route::delete('/clientes/{client}', [\App\Http\Controllers\ClientController::class, 'destroy'])
+        ->whereNumber('client')
+        ->middleware('role:admin')
+        ->name('clients.destroy');
+
     // ========================================================
     // MÓDULO 1: RECEPCIÓN TÉCNICA (RESTful y Route Model Binding)
     // Solo admin/owner: crear, consultar, modificar, eliminar y generar órdenes.
@@ -317,6 +333,18 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/importar', [\App\Http\Controllers\ClientImportController::class, 'index'])->name('index');
             Route::get('/importar/plantilla', [\App\Http\Controllers\ClientImportController::class, 'template'])->name('template');
             Route::post('/importar', [\App\Http\Controllers\ClientImportController::class, 'store'])->name('store');
+        });
+});
+
+// Importación histórica: solo preview (dry-run). Owner/admin; el mecánico recibe 403.
+Route::middleware(['auth'])->group(function () {
+    Route::middleware(['role:admin', 'module:importar_clientes'])
+        ->prefix('importaciones')
+        ->name('historico.')
+        ->group(function () {
+            Route::get('/historico', [\App\Http\Controllers\HistoricalImportController::class, 'index'])->name('index');
+            Route::post('/historico/preview', [\App\Http\Controllers\HistoricalImportController::class, 'preview'])->name('preview');
+            Route::post('/historico/importar', [\App\Http\Controllers\HistoricalImportController::class, 'importar'])->name('importar');
         });
 });
 
