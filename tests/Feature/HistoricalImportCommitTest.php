@@ -250,7 +250,7 @@ class HistoricalImportCommitTest extends TestCase
 
     public function test_mecanico_recibe_403_al_importar(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->post('/importaciones/historico/importar', [])->assertForbidden();
     }

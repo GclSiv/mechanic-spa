@@ -6,7 +6,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * Calendario de negocio del taller. Laravel y MySQL siguen en UTC; esta clase convierte
- * días y meses de negocio en intervalos UTC semiabiertos [inicio, fin).
+ * días, semanas y meses de negocio en intervalos UTC semiabiertos [inicio, fin).
  */
 final class PeriodoNegocio
 {
@@ -51,5 +51,28 @@ final class PeriodoNegocio
         $hasta = Carbon::createFromFormat('!Y-m-d', $desde, self::zona())->endOfMonth()->toDateString();
 
         return self::rangoUtc($desde, $hasta);
+    }
+
+    /**
+     * Periodo de negocio actual como fechas de calendario [desde, hasta] (Y-m-d).
+     * Claves: 'hoy', 'semana' (lunes a domingo) y 'mes'.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function periodoActual(string $clave): array
+    {
+        $ahora = Carbon::now(self::zona());
+
+        return match ($clave) {
+            'semana' => [
+                $ahora->copy()->startOfWeek(Carbon::MONDAY)->toDateString(),
+                $ahora->copy()->endOfWeek(Carbon::SUNDAY)->toDateString(),
+            ],
+            'mes' => [
+                $ahora->copy()->startOfMonth()->toDateString(),
+                $ahora->copy()->endOfMonth()->toDateString(),
+            ],
+            default => [$ahora->toDateString(), $ahora->toDateString()],
+        };
     }
 }

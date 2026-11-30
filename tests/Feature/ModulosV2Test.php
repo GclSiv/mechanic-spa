@@ -44,7 +44,7 @@ class ModulosV2Test extends TestCase
 
     public function test_mecanico_recibe_403_en_modulos(): void
     {
-        $mecanico = User::factory()->create(['role' => 'mechanic']);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get(route('owner.modules.index'))->assertForbidden();
         $this->actingAs($mecanico)->put(route('owner.modules.update'), ['modules' => ['reportes' => false]])->assertForbidden();
@@ -86,7 +86,7 @@ class ModulosV2Test extends TestCase
     public function test_reportes_encendido_permite_acceso_por_rol(): void
     {
         $this->actingAs($this->admin())->get(route('reports.index'))->assertOk();
-        $this->actingAs(User::factory()->create(['role' => 'mechanic']))->get(route('reports.index'))->assertForbidden();
+        $this->actingAs($this->mecanicoAutenticable())->get(route('reports.index'))->assertForbidden();
     }
 
     public function test_importacion_apagada_bloquea_rutas_de_importacion(): void
@@ -103,7 +103,7 @@ class ModulosV2Test extends TestCase
     public function test_importacion_encendida_permite_acceso_por_rol(): void
     {
         $this->actingAs($this->admin())->get(route('clients.import.index'))->assertOk();
-        $this->actingAs(User::factory()->create(['role' => 'mechanic']))->get(route('clients.import.index'))->assertForbidden();
+        $this->actingAs($this->mecanicoAutenticable())->get(route('clients.import.index'))->assertForbidden();
     }
 
     public function test_actualizar_modulo_conserva_created_at(): void

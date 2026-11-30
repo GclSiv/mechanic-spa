@@ -61,10 +61,12 @@ const gruposAdmin = () => [
         { label: 'Categorías', href: route('categories.index'), activo: route().current('categories.*'), icono: 'categorias' },
         { label: t('shell.herramientas'), href: route('tools.index'), activo: route().current('tools.*'), icono: 'herramientas' },
         { label: t('shell.personal'), href: route('mechanics.index'), activo: route().current('mechanics.*'), icono: 'personal' },
+        { label: 'Usuarios', href: route('users.index'), activo: route().current('users.*'), icono: 'personal' },
     ]},
     { titulo: t('shell.finanzas'), items: [
         { label: t('shell.caja'), href: route('finance.index'), activo: route().current('finance.*'), icono: 'caja' },
         { label: t('shell.reportes'), href: route('reports.index'), activo: route().current('reports.*'), icono: 'reportes', visible: modulos.value.reportes === true },
+        { label: 'Comisiones', href: route('comisiones.index'), activo: route().current('comisiones.*'), icono: 'reportes' },
     ]},
     { titulo: t('shell.administracion'), items: [
         { label: t('shell.configuracion'), href: route('settings.edit'), activo: route().current('settings.*'), icono: 'configuracion' },
@@ -80,6 +82,7 @@ const gruposMecanico = () => [
     ]},
     { titulo: t('shell.operacion'), items: [
         { label: t('shell.misOrdenes'), href: route('repair-orders.index'), activo: route().current('repair-orders.*'), icono: 'ordenes' },
+        { label: 'Mis comisiones', href: route('mis-comisiones.index'), activo: route().current('mis-comisiones.*'), icono: 'caja' },
     ]},
 ];
 

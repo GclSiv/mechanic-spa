@@ -128,7 +128,7 @@ class FinanceCuentasTest extends TestCase
 
     public function test_mecanico_no_puede_consultar_cuentas(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get(route('finance.index'))->assertForbidden();
     }

@@ -117,7 +117,7 @@ class EmpresaConfiguracionTest extends TestCase
             'codigo_postal_fiscal' => '68287',
             'domicilio_fiscal'     => 'Domicilio privado',
         ]);
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $settings = $this->actingAs($mecanico)
             ->get(route('repair-orders.index'))
@@ -133,7 +133,7 @@ class EmpresaConfiguracionTest extends TestCase
     public function test_mecanico_no_puede_modificar_la_configuracion(): void
     {
         Setting::current()->update(['company_name' => 'Nombre original']);
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)
             ->put(route('settings.update'), $this->datosValidos(['company_name' => 'Cambiado por mecánico']))

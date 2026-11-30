@@ -30,7 +30,8 @@ class StoreRecepcionRequest extends FormRequest
 
         return [
             // Cliente
-            'client_id'        => 'nullable|exists:clients,id',
+            // Recepción nueva solo para clientes activos: un client_id inactivo se rechaza aunque se manipule el request.
+            'client_id'        => ['nullable', Rule::exists('clients', 'id')->where('is_active', true)],
             'first_name'       => 'required_without:client_id|string|max:255',
             'last_name'        => 'required_without:client_id|string|max:255',
             'phone'            => 'nullable|string|max:20',
@@ -79,10 +80,14 @@ class StoreRecepcionRequest extends FormRequest
 
     public function messages(): array
     {
+        // Mensaje de cliente inactivo o inexistente (exists falla si is_active = false).
+        $mensajesCliente = ['client_id.exists' => 'Este cliente está inactivo o no existe. Reactívalo desde su expediente antes de registrar una recepción.'];
+
         return [
             'vin.size'  => 'El VIN debe tener exactamente 17 caracteres.',
             'vin.regex' => 'El VIN solo puede contener letras (sin I, O ni Q) y números.',
             'vehicle_id.exists' => 'El vehículo seleccionado no pertenece al cliente elegido.',
+            ...$mensajesCliente,
         ];
     }
 

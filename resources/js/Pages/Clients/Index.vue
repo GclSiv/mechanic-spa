@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
     clients: { type: Object, required: true },
-    filters: { type: Object, default: () => ({ search: '' }) },
+    filters: { type: Object, default: () => ({ search: '', estado: 'activos' }) },
 });
 
 const { t } = useI18n();
@@ -19,13 +19,20 @@ const filas = computed(() => props.clients?.data ?? []);
 const hayBusqueda = computed(() => (props.filters?.search ?? '') !== '');
 
 const buscar = ref(props.filters?.search ?? '');
+const estado = ref(props.filters?.estado ?? 'activos');
+
+const opcionesEstado = [
+    { valor: 'activos', etiqueta: 'Activos' },
+    { valor: 'inactivos', etiqueta: 'Inactivos' },
+    { valor: 'todos', etiqueta: 'Todos' },
+];
 
 // La búsqueda vive en el servidor y se conserva al paginar mediante el query string `search`.
 function aplicarBusqueda() {
     const texto = buscar.value.trim();
     router.get(
         route('clients.index'),
-        texto ? { search: texto } : {},
+        { ...(texto ? { search: texto } : {}), estado: estado.value },
         { preserveState: true, preserveScroll: true, replace: true },
     );
 }
@@ -65,6 +72,14 @@ const vehiculoEtiqueta = (v) => [v.display_brand, v.display_model].filter(Boolea
                 :placeholder="t('clientesUi.buscarPlaceholder')"
                 class="ds-focus h-control w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-ds-body text-ink sm:max-w-md"
             />
+            <select
+                v-model="estado"
+                aria-label="Estado de clientes"
+                class="ds-focus h-control rounded-lg border border-line bg-surface px-3 text-ds-body text-ink"
+                @change="aplicarBusqueda"
+            >
+                <option v-for="op in opcionesEstado" :key="op.valor" :value="op.valor">{{ op.etiqueta }}</option>
+            </select>
             <div class="flex gap-2">
                 <button type="submit" class="ds-focus h-control rounded-lg border border-line bg-surface px-4 text-ds-control font-semibold text-navy hover:bg-surface-2">
                     {{ t('clientesUi.buscar') }}
@@ -100,7 +115,7 @@ const vehiculoEtiqueta = (v) => [v.display_brand, v.display_model].filter(Boolea
                     </thead>
                     <tbody class="divide-y divide-line">
                         <tr v-for="c in filas" :key="c.id" class="align-top">
-                            <td class="px-4 py-3 font-semibold text-navy">{{ nombre(c) }}</td>
+                            <td class="px-4 py-3 font-semibold text-navy">{{ nombre(c) }}<span v-if="!c.is_active" class="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-ds-label font-semibold text-ink-muted">Inactivo</span></td>
                             <td class="px-4 py-3 text-ink-secondary">
                                 <p>{{ c.phone || t('clientesUi.sinContacto') }}</p>
                                 <p v-if="c.email" class="break-all text-ds-caption text-ink-muted">{{ c.email }}</p>
@@ -131,7 +146,7 @@ const vehiculoEtiqueta = (v) => [v.display_brand, v.display_model].filter(Boolea
             <!-- Tablet y móvil: tarjetas -->
             <ul v-if="filas.length" class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
                 <li v-for="c in filas" :key="c.id" class="min-w-0 rounded-xl border border-line bg-surface p-4">
-                    <p class="break-words font-semibold text-navy">{{ nombre(c) }}</p>
+                    <p class="break-words font-semibold text-navy">{{ nombre(c) }}<span v-if="!c.is_active" class="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-ds-label font-semibold text-ink-muted">Inactivo</span></p>
                     <p class="mt-1 text-ds-caption text-ink-muted">
                         <span class="font-mono uppercase">{{ rfcCliente(c) || t('clientesUi.sinRfc') }}</span>
                         · {{ c.phone || t('clientesUi.sinContacto') }}

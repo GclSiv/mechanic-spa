@@ -59,7 +59,7 @@ class HistoricalImportPreviewTest extends TestCase
 
     public function test_mecanico_recibe_403(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get('/importaciones/historico')->assertForbidden();
         $this->actingAs($mecanico)->post('/importaciones/historico/preview', [

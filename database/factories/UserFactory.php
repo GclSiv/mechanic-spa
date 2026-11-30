@@ -29,6 +29,9 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            // Cuenta por defecto: administrador activo. Un mecánico sin perfil no puede iniciar sesión.
+            'role' => 'admin',
+            'is_active' => true,
         ];
     }
 

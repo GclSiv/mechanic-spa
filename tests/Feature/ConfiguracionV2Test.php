@@ -48,7 +48,7 @@ class ConfiguracionV2Test extends TestCase
 
     public function test_mecanico_recibe_403_en_configuracion(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get(route('settings.edit'))->assertForbidden();
         $this->actingAs($mecanico)->put(route('settings.update'), $this->datosValidos())->assertForbidden();

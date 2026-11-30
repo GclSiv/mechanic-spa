@@ -203,7 +203,7 @@ class ClientCotizacionesServiciosTest extends TestCase
         $this->concepto($o, "part", 100);
         $this->autorizar($o, 100);
 
-        $this->actingAs(User::factory()->create(['role' => User::ROLE_MECHANIC]))
+        $this->actingAs($this->mecanicoAutenticable())
             ->get(route('clients.show', $cliente))
             ->assertForbidden();
     }

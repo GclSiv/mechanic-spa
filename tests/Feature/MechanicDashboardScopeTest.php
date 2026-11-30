@@ -142,13 +142,22 @@ class MechanicDashboardScopeTest extends TestCase
             );
     }
 
-    public function test_mechanic_without_mechanic_record_sees_no_orders_or_recepciones(): void
+    public function test_mechanic_sin_registro_no_puede_entrar_al_dashboard(): void
     {
-        // Usuario con rol mecánico pero sin registro en mechanics: alcance vacío, nunca global
         $user = User::factory()->create(['role' => User::ROLE_MECHANIC]);
         [, $otroMecanico] = $this->mechanic();
 
         $this->recepcionDe('9510000021', 'Ajena', $otroMecanico);
+
+        $this->actingAs($user)->get(route('dashboard'))->assertRedirect(route('login'));
+    }
+
+    public function test_mechanic_sin_asignaciones_ve_alcance_vacio(): void
+    {
+        $user = $this->mecanicoAutenticable();
+        [, $otroMecanico] = $this->mechanic();
+
+        $this->recepcionDe('9510000022', 'Ajena', $otroMecanico);
 
         $this->actingAs($user)
             ->get(route('dashboard'))

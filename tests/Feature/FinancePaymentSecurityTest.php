@@ -72,12 +72,9 @@ class FinancePaymentSecurityTest extends TestCase
 
     public function test_mecanico_asignado_no_puede_registrar_pagos_en_su_orden(): void
     {
-        $usuario = $this->usuario(User::ROLE_MECHANIC);
-        $mecanico = Mechanic::create([
-            'name' => 'Mec', 'gender_id' => \App\Models\Gender::firstOrCreate(['name' => 'Masculino'])->id,
-            'mechanic_type_id' => \App\Models\MechanicType::firstOrCreate(['name' => 'General'])->id,
-            'user_id' => $usuario->id,
-        ]);
+        $usuario = $this->mecanicoAutenticable();
+        // Perfil único del usuario (hasOne): la orden se asigna a ese mismo perfil.
+        $mecanico = $usuario->mechanic;
         $orden = $this->orden();
         $orden->update(['mechanic_id' => $mecanico->id]);
 
@@ -93,7 +90,7 @@ class FinancePaymentSecurityTest extends TestCase
         $orden = $this->ordenAutorizada(1000, 500);
         $pago = $orden->payments()->first();
 
-        $this->actingAs($this->usuario(User::ROLE_MECHANIC))
+        $this->actingAs($this->mecanicoAutenticable())
             ->get(route('payments.ticket', ['order' => $orden->id, 'payment' => $pago->id]))
             ->assertForbidden();
     }

@@ -23,7 +23,7 @@ class StockKardexUi8bTest extends TestCase
 
     private function admin(): User { return User::factory()->create(['role' => User::ROLE_ADMIN]); }
     private function owner(): User { return User::factory()->create(['role' => User::ROLE_OWNER]); }
-    private function mecanico(): User { return User::factory()->create(['role' => User::ROLE_MECHANIC]); }
+    private function mecanico(): User { return $this->mecanicoAutenticable(); }
 
     private function part(int $stock = 5, array $extra = []): Part
     {

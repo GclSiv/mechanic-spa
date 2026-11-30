@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Usuarios\CambiarEstadoCuentaAction;
 use App\Models\Mechanic;
-use App\Models\RepairOrderItem;
 use App\Models\Gender;
 use App\Models\MechanicType;
 use App\Models\User;
@@ -13,6 +13,10 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 
+/**
+ * Personal. Las reglas de cuentas viven en UserPolicy y el estado en CambiarEstadoCuentaAction,
+ * compartidos con UserController. Este controlador no decide permisos por su cuenta.
+ */
 class MechanicController extends Controller
 {
     public function index()
@@ -36,6 +40,8 @@ class MechanicController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorize('createMechanic', User::class);
+
         $request->validate([
             'name'             => 'required|string|max:100',
             'email'            => 'required|email|unique:users,email|unique:mechanics,email',
@@ -43,7 +49,7 @@ class MechanicController extends Controller
             'mechanic_type_id' => 'required|exists:mechanic_types,id',
             'phone'            => 'nullable|string|max:20',
             'commission_rate'  => 'nullable|numeric|min:0|max:100',
-            'role'             => 'required|in:admin,mechanic',
+            'role'             => 'nullable|in:mechanic',
             'password'         => ['required', 'confirmed', Password::defaults()],
         ]);
 
@@ -52,7 +58,8 @@ class MechanicController extends Controller
                 'name'              => $request->name,
                 'email'             => $request->email,
                 'password'          => Hash::make($request->password),
-                'role'              => $request->role,
+                'role'              => User::ROLE_MECHANIC,
+                'is_active'         => true,
                 'email_verified_at' => now(), // Auto-verificado: mecánicos no tienen acceso a email
             ]);
 
@@ -64,6 +71,7 @@ class MechanicController extends Controller
                 'mechanic_type_id' => $request->mechanic_type_id,
                 'phone'            => $request->phone,
                 'commission_rate'  => $request->commission_rate ?? 0,
+                'is_active'        => true,
             ]);
         });
 
@@ -82,6 +90,12 @@ class MechanicController extends Controller
 
     public function update(Request $request, Mechanic $mechanic)
     {
+        // Editar un perfil enlazado a una cuenta exige la misma política que el módulo de usuarios.
+        // Así un admin no puede tocar nombre, correo ni rol de un owner o un admin a través del personal.
+        if ($mechanic->user !== null) {
+            $this->authorize('update', $mechanic->user);
+        }
+
         $request->validate([
             'name'             => 'required|string|max:100',
             'email'            => 'required|email|unique:mechanics,email,' . $mechanic->id . '|unique:users,email,' . $mechanic->user_id,
@@ -89,7 +103,7 @@ class MechanicController extends Controller
             'mechanic_type_id' => 'required|exists:mechanic_types,id',
             'phone'            => 'nullable|string|max:20',
             'commission_rate'  => 'nullable|numeric|min:0|max:100',
-            'role'             => 'nullable|in:admin,mechanic',
+            'role'             => 'nullable|in:mechanic',
             // Contraseña inicial: solo para crear la cuenta de un mecánico que aún no la tiene. Nunca se cambia desde aquí.
             'password'         => $mechanic->user_id ? 'prohibited' : ['nullable', 'confirmed', Password::defaults()],
         ]);
@@ -97,9 +111,7 @@ class MechanicController extends Controller
         $cuentaNueva = false;
 
         DB::transaction(function () use ($request, $mechanic, &$cuentaNueva) {
-            // Actualizar perfil del mecánico
             // commission_rate es histórico (legacy): solo se toca si llega explícitamente en la petición.
-            // Editar el perfil no debe reiniciar el porcentaje que usan los conceptos anteriores a la transición.
             $datosPerfil = [
                 'name'             => $request->name,
                 'email'            => $request->email,
@@ -113,26 +125,23 @@ class MechanicController extends Controller
             $mechanic->update($datosPerfil);
 
             if ($mechanic->user_id) {
-                // Sincronizar cuenta existente
+                // Solo nombre y correo. El rol NO se toca aquí: lo gestiona UserController (owner).
                 $mechanic->user()->update([
                     'name'  => $request->name,
                     'email' => $request->email,
-                    'role'  => $request->role ?? 'mechanic',
                 ]);
-            } else {
-                // ── Mecánico legacy sin cuenta: crear una ahora ───────────
-                // Sin contraseña inicial no se crea cuenta: no hay forma de acceso que inventar.
-                if (filled($request->password)) {
-                    $user = User::create([
-                        'name'              => $request->name,
-                        'email'             => $request->email,
-                        'password'          => Hash::make($request->password),
-                        'role'              => $request->role ?? 'mechanic',
-                        'email_verified_at' => now(),
-                    ]);
-                    $mechanic->update(['user_id' => $user->id]);
-                    $cuentaNueva = true;
-                }
+            } elseif (filled($request->password)) {
+                // Mecánico legacy sin cuenta: se crea solo si se indica contraseña inicial.
+                $user = User::create([
+                    'name'              => $request->name,
+                    'email'             => $request->email,
+                    'password'          => Hash::make($request->password),
+                    'role'              => User::ROLE_MECHANIC,
+                    'is_active'         => (bool) $mechanic->is_active,
+                    'email_verified_at' => now(),
+                ]);
+                $mechanic->update(['user_id' => $user->id]);
+                $cuentaNueva = true;
             }
         });
 
@@ -144,30 +153,67 @@ class MechanicController extends Controller
             });
     }
 
+    /**
+     * Elimina solo si no tiene historial. Con historial se desactiva: se conserva atribución y trazabilidad.
+     */
     public function destroy(Mechanic $mechanic)
     {
-        // Historial de comisiones: un mecánico con conceptos de mano de obra asignados no se elimina.
-        if (\App\Models\RepairOrderItem::where('mechanic_id', $mechanic->id)->exists()) {
-            return back()->withErrors([
-                'mechanic' => 'No se puede eliminar: tiene conceptos de mano de obra registrados a su nombre.',
-            ]);
+        $this->authorize('createMechanic', User::class);
+
+        $usuario = $mechanic->user;
+
+        // Dar de baja (con historial) lo puede hacer admin; eliminar la cuenta de acceso, solo el owner.
+        if ($this->historialMecanico($mechanic) === [] && $usuario !== null) {
+            $this->authorize('delete', $usuario);
         }
 
-        DB::transaction(function () use ($mechanic) {
-            // Desvincular follow_ups (poner mechanic_id en null para no perder historial)
-            \App\Models\FollowUp::where('mechanic_id', $mechanic->id)
-                ->update(['mechanic_id' => null]);
+        if ($this->historialMecanico($mechanic) !== []) {
+            DB::transaction(function () use ($mechanic, $usuario) {
+                if ($usuario !== null) {
+                    CambiarEstadoCuentaAction::cambiar($usuario, false);
+                }
+                $mechanic->update(['is_active' => false]);
+            });
 
-            // Desvincular repair_orders activas
-            \App\Models\RepairOrder::where('mechanic_id', $mechanic->id)
-                ->update(['mechanic_id' => null]);
+            return redirect()->route('mechanics.index')
+                ->with('success', 'El mecánico tiene historial asociado: se desactivó su acceso y su estado. No se eliminó.');
+        }
 
-            // Eliminar cuenta de usuario asociada si existe (null-safe para legacy)
-            $mechanic->user?->delete();
+        DB::transaction(function () use ($mechanic, $usuario) {
             $mechanic->delete();
+            if ($usuario !== null && $usuario->role === User::ROLE_MECHANIC) {
+                $usuario->delete();
+            }
         });
 
         return redirect()->route('mechanics.index')
             ->with('success', 'Mecánico eliminado correctamente.');
+    }
+
+    /** Activa o desactiva al mecánico y su cuenta, sincronizados por la acción compartida. */
+    public function toggleActive(Mechanic $mechanic)
+    {
+        $this->authorize('createMechanic', User::class);
+
+        $usuario = $mechanic->user;
+        $activar = ! $mechanic->is_active;
+
+        if ($usuario !== null) {
+            $this->authorize('toggleActive', $usuario);
+            CambiarEstadoCuentaAction::cambiar($usuario, $activar);
+        } else {
+            $mechanic->update(['is_active' => $activar]);
+        }
+
+        return back()->with('success', $activar ? 'Mecánico activado.' : 'Mecánico desactivado.');
+    }
+
+    /**
+     * Historial único: el de la cuenta (incluye el del perfil de mecánico enlazado).
+     * Sin cuenta, el del perfil. Misma fuente que UserController::destroy.
+     */
+    private function historialMecanico(Mechanic $mechanic): array
+    {
+        return $mechanic->user?->historialRelacionado() ?? $mechanic->historialRelacionado();
     }
 }

@@ -44,7 +44,7 @@ class RolesMatrixRc1Test extends TestCase
     #[DataProvider('rutasSoloAdministracion')]
     public function test_mecanico_no_accede_a_pantallas_administrativas(string $ruta): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get(route($ruta))->assertForbidden();
     }
@@ -57,7 +57,7 @@ class RolesMatrixRc1Test extends TestCase
 
     public function test_mecanico_no_ve_el_listado_de_clientes_ni_recepciones_por_url_directa(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get('/clientes')->assertForbidden();
         $this->actingAs($mecanico)->get('/recepciones')->assertForbidden();
@@ -77,7 +77,7 @@ class RolesMatrixRc1Test extends TestCase
     {
         $this->get(route('clients.import.template'))->assertRedirectContains('login');
 
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
         $this->actingAs($mecanico)->get(route('clients.import.template'))->assertForbidden();
     }
 }

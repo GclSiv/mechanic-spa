@@ -51,7 +51,7 @@ class EmpresaConfiguracionPantallaTest extends TestCase
 
     public function test_mecanico_no_puede_abrir_la_pantalla_de_empresa(): void
     {
-        $this->actingAs(User::factory()->create(['role' => User::ROLE_MECHANIC]))
+        $this->actingAs($this->mecanicoAutenticable())
             ->get(route('settings.edit'))
             ->assertForbidden();
     }

@@ -597,7 +597,7 @@ class RecepcionV2Test extends TestCase
 
     public function test_mecanico_no_puede_registrar_ni_ver_recepciones_v2(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->post(route('recepcion.store'), $this->payload([
             'identifier_type' => 'serial', 'identifier_value' => 'SN-X',
@@ -610,7 +610,7 @@ class RecepcionV2Test extends TestCase
     public function test_mecanico_no_puede_ver_el_pdf_de_una_recepcion(): void
     {
         $this->registrar(['identifier_type' => 'serial', 'identifier_value' => 'SN-Y']);
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get(route('recepcion.pdf', $this->recepcionCreada()->id))->assertForbidden();
     }

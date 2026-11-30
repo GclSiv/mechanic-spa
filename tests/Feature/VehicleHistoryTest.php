@@ -39,7 +39,7 @@ class VehicleHistoryTest extends TestCase
 
     private function mecanicoUser(): User
     {
-        return User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        return $this->mecanicoAutenticable();
     }
 
     private function mec(string $nombre): Mechanic

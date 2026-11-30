@@ -34,4 +34,10 @@ class ClientPolicy
     {
         return $user->isAdmin();
     }
+
+    /** Activar o desactivar cliente: mismo permiso que editar. Conserva todo el historial. */
+    public function toggleActive(User $user, Client $client): bool
+    {
+        return $user->isAdmin();
+    }
 }

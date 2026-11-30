@@ -220,7 +220,7 @@ class ClientServiciosTest extends TestCase
         $cliente = Client::factory()->create();
         $this->orden($cliente);
 
-        $this->actingAs(User::factory()->create(['role' => User::ROLE_MECHANIC]))
+        $this->actingAs($this->mecanicoAutenticable())
             ->get(route('clients.show', $cliente))
             ->assertForbidden();
     }

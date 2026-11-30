@@ -120,7 +120,7 @@ class PortalMobileFinalTest extends TestCase
         $orden = $this->orden();
         $antiguo = $orden->tracking_token;
 
-        $this->actingAs($this->usuario(User::ROLE_MECHANIC))
+        $this->actingAs($this->mecanicoAutenticable())
             ->post(route('repair-orders.tracking.regenerate', $orden))
             ->assertForbidden();
 

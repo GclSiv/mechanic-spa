@@ -156,6 +156,10 @@ class DashboardController extends Controller
             $recentRecepcions->getCollection()->each(
                 fn ($recepcion) => $recepcion->client?->makeHidden(['rfc', 'phone', 'email', 'address', 'country'])
             );
+            // La orden embebida no debe revelar precios, impuesto ni estado de cobro (QA-01 §2).
+            $recentRecepcions->getCollection()->each(
+                fn ($recepcion) => $recepcion->repairOrder?->makeHidden(['estimated_cost', 'tax_rate', 'is_paid'])
+            );
         }
 
         // ── Órdenes recientes con estado y saldo — solo admin ───────────

@@ -17,7 +17,24 @@ class Client extends Model
     protected $fillable = [
         'client_type', 'business_name',
         'first_name', 'last_name', 'email', 'phone', 'address', 'rfc', 'country', 'client_status_id',
+        'is_active',
     ];
+
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
+
+    /** Clientes que aparecen en procesos operativos nuevos (recepción, selectores). */
+    public function scopeActivos($query)
+    {
+        return $query->where('is_active', true);
+    }
+
+    /** Clientes desactivados: conservan todo su expediente; solo se ocultan de procesos nuevos. */
+    public function scopeInactivos($query)
+    {
+        return $query->where('is_active', false);
+    }
 
     protected static function booted(): void
     {

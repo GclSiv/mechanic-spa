@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Configuración SOLO para pruebas MySQL de zona horaria (tests/Feature/Timezone).
-  Base de pruebas: mechanic_spa_test. Nunca usar con mechanic_spa.
-  Las credenciales NO van aquí: se leen del entorno/.env (DB_USERNAME, DB_PASSWORD, DB_HOST, DB_PORT).
-  Ejecutar el grupo mysql-timezone usando phpunit.mysql.xml.
+  Configuración SOLO para pruebas MySQL (mechanic_spa_test). Nunca apuntar a mechanic_spa.
+  Las variables marcadas force="true" sobrescriben el entorno del sistema y el .env.
+  bootstrap-mysql.php aborta antes de cualquier operación si la configuración no es la esperada.
+  Credenciales (DB_USERNAME, DB_PASSWORD) no van aquí: se leen de .env, que está ignorado por Git.
+  Suite incluida: todo tests/Feature (las pruebas DDL se ejecutan por archivo; ver DEPLOY-01).
 -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="vendor/autoload.php"
+         bootstrap="tests/bootstrap-mysql.php"
          colors="true"
 >
     <testsuites>
@@ -16,14 +17,15 @@
         </testsuite>
     </testsuites>
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <env name="APP_ENV" value="testing" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="mysql"/>
-        <env name="DB_URL" value=""/>
-        <env name="DB_DATABASE" value="mechanic_spa_test"/>
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_HOST" value="127.0.0.1" force="true"/>
+        <env name="DB_DATABASE" value="mechanic_spa_test" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

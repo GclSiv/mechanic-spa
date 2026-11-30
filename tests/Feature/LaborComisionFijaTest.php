@@ -30,7 +30,7 @@ class LaborComisionFijaTest extends TestCase
 
     private function mecanico(): User
     {
-        return User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        return $this->mecanicoAutenticable();
     }
 
     private function mec(string $nombre, float $tasa = 0): Mechanic
@@ -252,11 +252,8 @@ class LaborComisionFijaTest extends TestCase
     {
         $servicio = $this->servicio('Afinación 4 cilindros', 50);
         $usuario = $this->mecanico();
-        $responsable = Mechanic::create([
-            'name' => 'Responsable', 'user_id' => $usuario->id,
-            'gender_id' => Gender::firstOrCreate(['name' => 'Masculino'])->id,
-            'mechanic_type_id' => MechanicType::firstOrCreate(['name' => 'General'])->id,
-        ]);
+        // Perfil único del usuario (hasOne): la orden se asigna a ese mismo perfil.
+        $responsable = $usuario->mechanic;
         $orden = $this->ordenEn('en-reparacion', $responsable);
         $this->agregarLabor($this->admin(), $orden, [
             'mechanic_id' => $this->mec('Juan')->id, 'service_id' => $servicio->id,

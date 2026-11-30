@@ -125,12 +125,14 @@ class SecurityUxZeroTest extends TestCase
 
     public function test_alta_conserva_el_rol_elegido(): void
     {
+        // Personal solo crea mecánicos: un rol 'admin' se rechaza. Los admins se crean desde Usuarios (owner).
         $this->actingAs($this->admin())
-            ->post(route('mechanics.store'), $this->datosMecanico('admin-nuevo@taller.test', 'admin'));
+            ->post(route('mechanics.store'), $this->datosMecanico('admin-nuevo@taller.test', 'admin'))
+            ->assertSessionHasErrors('role');
         $this->actingAs($this->admin())
             ->post(route('mechanics.store'), $this->datosMecanico('mec-nuevo@taller.test', 'mechanic'));
 
-        $this->assertSame('admin', User::where('email', 'admin-nuevo@taller.test')->value('role'));
+        $this->assertDatabaseMissing('users', ['email' => 'admin-nuevo@taller.test']);
         $this->assertSame('mechanic', User::where('email', 'mec-nuevo@taller.test')->value('role'));
     }
 

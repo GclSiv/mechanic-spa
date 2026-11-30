@@ -62,7 +62,7 @@ class ClientImportTest extends TestCase
 
     public function test_mechanic_cannot_import_clients(): void
     {
-        $mechanic = User::factory()->create(['role' => 'mechanic']);
+        $mechanic = $this->mecanicoAutenticable();
 
         $this->actingAs($mechanic)
             ->post(route('clients.import.store'), ['file' => UploadedFile::fake()->create('c.csv', 1, 'text/csv')])

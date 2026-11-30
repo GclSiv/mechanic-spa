@@ -133,20 +133,16 @@ class DashboardUi1StatsTest extends TestCase
             );
     }
 
-    public function test_mecanico_sin_registro_no_ve_conteos_ajenos(): void
+    public function test_mecanico_sin_registro_no_puede_entrar_al_dashboard(): void
     {
         $sinRegistro = User::factory()->create(['role' => User::ROLE_MECHANIC]);
 
         $this->orden('espera-piezas');
         $this->orden('reparado');
 
+        // Cuenta mecánico sin registro en mechanics: la sesión se rechaza antes de llegar al dashboard.
         $this->actingAs($sinRegistro)
             ->get(route('dashboard'))
-            ->assertOk()
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('stats.esperandoPiezas', 0)
-                ->where('stats.listosRecoger', 0)
-                ->where('stats.esperandoAutorizacion', null)
-            );
+            ->assertRedirect(route('login'));
     }
 }

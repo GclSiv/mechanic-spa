@@ -28,6 +28,12 @@ const eliminarCliente = () => {
     router.delete(route('clients.destroy', props.client.id));
 };
 
+const alternarActivo = () => {
+    const accion = props.client.activo ? 'desactivar' : 'reactivar';
+    if (!window.confirm(`¿Seguro que quieres ${accion} este cliente? Su expediente se conserva.`)) return;
+    router.patch(route('clients.toggle', props.client.id));
+};
+
 const { t } = useI18n();
 
 const tabs = computed(() => [
@@ -82,10 +88,17 @@ const claseEstado = (estado) => estado?.color_class ?? 'bg-surface-2 text-ink-se
                     :href="route('recepcion.create', { client_id: client.id })"
                     class="ds-focus inline-flex h-control items-center rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:bg-navy/90"
                 >{{ t('clientesUi.nuevaRecepcion') }}</Link>
+                <button
+                    v-if="permisos.desactivar"
+                    type="button"
+                    class="ds-focus inline-flex h-control items-center rounded-lg border border-line bg-surface px-4 text-ds-control font-semibold text-navy hover:bg-surface-2"
+                    @click="alternarActivo"
+                >{{ client.activo ? 'Desactivar' : 'Activar' }}</button>
                 <button v-if="permisos.eliminar" type="button" @click="eliminarCliente" class="ds-focus inline-flex h-control items-center rounded-lg border border-danger-text/40 bg-danger-soft px-4 text-ds-control font-semibold text-danger-text hover:opacity-90">Eliminar</button>
             </div>
         </PageHeader>
 
+        <p v-if="!client.activo" class="mt-3 rounded-lg border border-line bg-surface-2 px-4 py-3 text-ds-body text-ink-secondary">Cliente inactivo: no aparece en los selectores de nuevas recepciones. Su expediente e historial se conservan.</p>
         <p v-if="errorEliminar" class="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-ds-body text-danger-text">{{ errorEliminar }}</p>
         <p v-else-if="permisos.editar && Object.keys(historial).length" class="mt-3 text-ds-label text-ink-muted">Este cliente tiene historial relacionado y no puede eliminarse directamente.</p>
 

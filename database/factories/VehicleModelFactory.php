@@ -17,7 +17,8 @@ class VehicleModelFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'brand_id' => \App\Models\Brand::factory(),
+            'name' => $this->faker->unique()->word(),
         ];
     }
 }

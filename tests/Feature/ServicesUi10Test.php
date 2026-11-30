@@ -34,7 +34,7 @@ class ServicesUi10Test extends TestCase
 
     private function mecanico(): User
     {
-        return User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        return $this->mecanicoAutenticable();
     }
 
     private function servicio(string $nombre = 'Servicio X', float $monto = 50, bool $activo = true): Service
@@ -215,10 +215,11 @@ class ServicesUi10Test extends TestCase
             'commission_model' => RepairOrderItem::MODELO_FIXED, 'commission_amount_snapshot' => 0,
         ]);
 
+        // Regla aprobada: con historial no se elimina; se desactiva y conserva la mano de obra.
         $this->actingAs($this->admin())->delete(route('mechanics.destroy', $mec))
-            ->assertSessionHasErrors('mechanic');
+            ->assertRedirect(route('mechanics.index'));
 
-        $this->assertDatabaseHas('mechanics', ['id' => $mec->id]);
+        $this->assertDatabaseHas('mechanics', ['id' => $mec->id, 'is_active' => false]);
     }
 
 }

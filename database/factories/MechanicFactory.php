@@ -27,6 +27,9 @@ class MechanicFactory extends Factory
             'gender_id' => Gender::query()->firstOrCreate(['name' => 'Masculino'])->id,
             'mechanic_type_id' => MechanicType::query()->firstOrCreate(['name' => 'General'])->id,
             'phone' => null,
+            'email' => $this->faker->unique()->safeEmail(),
+            'user_id' => null,
+            'is_active' => true,
         ];
     }
 }

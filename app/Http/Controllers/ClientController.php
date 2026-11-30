@@ -26,8 +26,14 @@ class ClientController extends Controller
     {
         $buscar = mb_substr(trim((string) $request->query('search', '')), 0, 100);
 
+        $estado = in_array($request->query('estado'), ['activos', 'inactivos', 'todos'], true)
+            ? $request->query('estado')
+            : 'activos';
+
         $clients = Client::query()
             ->with(['vehicles.brand', 'vehicles.vehicleModel', 'fiscalProfiles'])
+            ->when($estado === 'activos', fn ($q) => $q->activos())
+            ->when($estado === 'inactivos', fn ($q) => $q->inactivos())
             ->when($buscar !== '', fn ($q) => $this->aplicarBusquedaClientes($q, $buscar))
             ->orderBy('id', 'desc')
             ->paginate(25)
@@ -40,7 +46,7 @@ class ClientController extends Controller
 
         return Inertia::render('Clients/Index', [
             'clients' => $clients,
-            'filters' => ['search' => $buscar],
+            'filters' => ['search' => $buscar, 'estado' => $estado],
         ]);
     }
 
@@ -134,6 +140,7 @@ class ClientController extends Controller
                 'address'       => $client->address,
                 'rfc'           => $client->rfc,
                 'country'       => $client->country,
+                'activo'        => (bool) $client->is_active,
                 'fiscal_profiles' => $client->fiscalProfiles->map(fn ($f) => [
                     'id'           => $f->id,
                     'rfc'          => $f->rfc,
@@ -148,6 +155,7 @@ class ClientController extends Controller
             'permisos' => [
                 'editar'   => auth()->user()?->can('update', $client) ?? false,
                 'eliminar' => (auth()->user()?->can('delete', $client) ?? false) && $historial === [],
+                'desactivar' => auth()->user()?->can('toggleActive', $client) ?? false,
             ],
             'historial' => $historial,
             'resumen_financiero' => $resumenFinanciero,
@@ -317,6 +325,17 @@ class ClientController extends Controller
         return redirect()
             ->route('clients.index')
             ->with('success', 'Cliente eliminado correctamente.');
+    }
+
+    /** Activa o desactiva el cliente. Conserva todo el expediente e historial; solo cambia su visibilidad operativa. */
+    public function toggleActive(Client $client)
+    {
+        $this->authorize('toggleActive', $client);
+
+        $activar = ! $client->is_active;
+        $client->update(['is_active' => $activar]);
+
+        return back()->with('success', $activar ? 'Cliente reactivado.' : 'Cliente desactivado. Su expediente se conserva.');
     }
 
     public function print($id)

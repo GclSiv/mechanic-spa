@@ -49,6 +49,16 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        // Cuenta sin acceso (usuario o mecánico inactivo): mismo rechazo sin revelar cuál estado lo causó.
+        if (! Auth::user()->puedeIniciarSesion()) {
+            Auth::logout();
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages([
+                'email' => 'No es posible iniciar sesión con esta cuenta. Contacta al administrador.',
+            ]);
+        }
+
         RateLimiter::clear($this->throttleKey());
     }
 

@@ -222,7 +222,7 @@ class RecepcionUi6bIntegridadTest extends TestCase
 
     public function test_mecanico_no_puede_crear_ni_actualizar(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
         $cliente = Client::factory()->create();
         $recepcion = $this->recepcionDe($cliente, $this->vehiculoLegacy($cliente));
 

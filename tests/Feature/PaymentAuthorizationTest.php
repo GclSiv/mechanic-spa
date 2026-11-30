@@ -20,7 +20,7 @@ class PaymentAuthorizationTest extends TestCase
 
     public function test_mechanic_cannot_register_a_payment(): void
     {
-        $mechanic = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mechanic = $this->mecanicoAutenticable();
         $order = RepairOrder::factory()->create();
 
         $this->actingAs($mechanic)
@@ -52,7 +52,7 @@ class PaymentAuthorizationTest extends TestCase
 
     public function test_mechanic_cannot_delete_a_payment(): void
     {
-        $mechanic = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mechanic = $this->mecanicoAutenticable();
         $order = RepairOrder::factory()->create();
         $payment = Payment::factory()->create(['repair_order_id' => $order->id]);
 
@@ -130,13 +130,9 @@ class PaymentAuthorizationTest extends TestCase
 
     public function test_mechanic_no_recibe_pagos_ni_is_paid_en_su_orden(): void
     {
-        $user = User::factory()->create(['role' => User::ROLE_MECHANIC]);
-        $mechanic = Mechanic::create([
-            'name'             => 'Mecánico de prueba',
-            'user_id'          => $user->id,
-            'gender_id'        => Gender::query()->firstOrCreate(['name' => 'Masculino'])->id,
-            'mechanic_type_id' => MechanicType::query()->firstOrCreate(['name' => 'General'])->id,
-        ]);
+        $user = $this->mecanicoAutenticable();
+        // El perfil que el middleware own.order compara es $user->mechanic (hasOne): se asigna ese mismo.
+        $mechanic = $user->mechanic;
         $order = $this->ordenEn('en-reparacion', $mechanic->id);
         $order->payments()->create(['amount' => 100, 'payment_method' => 'Cash']);
 

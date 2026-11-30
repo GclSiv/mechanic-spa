@@ -15,6 +15,11 @@
 /node_modules
 /public/build
 /public/hot
+
+# Service Worker generado por vite-plugin-pwa en el build (no se versiona; ver docs/DEPLOY-01.md)
+/public/sw.js
+# Copia del manifest generada en build (vite.config.js: manifestRaizPwa)
+/public/manifest.webmanifest
 /public/storage
 /storage/*.key
 /storage/pail

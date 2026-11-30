@@ -108,7 +108,7 @@ class ReportsV2Test extends TestCase
 
     public function test_mecanico_recibe_403(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)->get(route('reports.index'))->assertForbidden();
         $this->actingAs($mecanico)->get(route('reports.pdf', ['month' => 11, 'year' => 2026]))->assertForbidden();

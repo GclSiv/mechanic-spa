@@ -231,6 +231,10 @@ async function checkCliente() {
             clienteDuplicado.value = data.client;
             showClienteDuplicadoModal.value = true;
         }
+        // Cliente inactivo: no se ofrece como disponible; se explica en el campo y se pide reactivarlo.
+        if (data.inactivo && !form.client_id) {
+            form.errors = { ...(form.errors ?? {}), first_name: data.inactivo.mensaje };
+        }
     } catch (_) {}
 }
 
@@ -274,6 +278,9 @@ async function checkRfc(val) {
     try {
         const res = await fetch(route('clients.check') + '?' + new URLSearchParams({ rfc }).toString());
         const data = await res.json();
+        if (data.inactivo && !form.client_id) {
+            form.errors = { ...(form.errors ?? {}), rfc: data.inactivo.mensaje };
+        }
         if (data.fiscal) {
             // Perfil del mismo cliente ya seleccionado: no es duplicado
             if (form.client_id && Number(data.fiscal.client_id) === Number(form.client_id)) {

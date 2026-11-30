@@ -84,6 +84,11 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:admin')
         ->name('clients.destroy');
 
+    Route::patch('/clientes/{client}/activo', [\App\Http\Controllers\ClientController::class, 'toggleActive'])
+        ->whereNumber('client')
+        ->middleware('role:admin')
+        ->name('clients.toggle');
+
     // ========================================================
     // MÓDULO 1: RECEPCIÓN TÉCNICA (RESTful y Route Model Binding)
     // Solo admin/owner: crear, consultar, modificar, eliminar y generar órdenes.
@@ -115,6 +120,25 @@ Route::middleware(['auth'])->group(function () {
         ->except(['show'])
         ->names('mechanics')
         ->middleware('role:admin');
+    Route::patch('mechanics/{mechanic}/activo', [\App\Http\Controllers\MechanicController::class, 'toggleActive'])
+        ->whereNumber('mechanic')
+        ->name('mechanics.toggle')
+        ->middleware('role:admin');
+
+    // ========================================================
+    // MÓDULO: USUARIOS (owner administra todo; admin solo mecánicos). Reglas en UserPolicy.
+    // ========================================================
+    Route::middleware('role:admin')->prefix('usuarios')->name('users.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\UserController::class, 'index'])->name('index');
+        Route::get('/crear', [\App\Http\Controllers\UserController::class, 'create'])->name('create');
+        Route::post('/', [\App\Http\Controllers\UserController::class, 'store'])->name('store');
+        Route::get('/{usuario}/editar', [\App\Http\Controllers\UserController::class, 'edit'])->whereNumber('usuario')->name('edit');
+        Route::put('/{usuario}', [\App\Http\Controllers\UserController::class, 'update'])->whereNumber('usuario')->name('update');
+        Route::patch('/{usuario}/rol', [\App\Http\Controllers\UserController::class, 'changeRole'])->whereNumber('usuario')->name('role');
+        Route::patch('/{usuario}/activo', [\App\Http\Controllers\UserController::class, 'toggleActive'])->whereNumber('usuario')->name('toggle');
+        Route::patch('/{usuario}/password', [\App\Http\Controllers\UserController::class, 'resetPassword'])->whereNumber('usuario')->name('password');
+        Route::delete('/{usuario}', [\App\Http\Controllers\UserController::class, 'destroy'])->whereNumber('usuario')->name('destroy');
+    });
 
     // ========================================================
     // CATÁLOGO DE SERVICIOS con comisión fija (solo admin/owner)
@@ -371,4 +395,21 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::patch('/citas/{cita}', [\App\Http\Controllers\AppointmentRequestController::class, 'update'])->name('citas.update');
     Route::post('/repair-orders/{order}/seguimiento/regenerar', [\App\Http\Controllers\RepairOrderTrackingController::class, 'regenerate'])->name('repair-orders.tracking.regenerate');
     Route::post('/repair-orders/{order}/recordatorios', [\App\Http\Controllers\ServiceReminderController::class, 'store'])->name('repair-orders.recordatorios.store');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Comisiones (CI-02 + COM-02)
+| Administración: owner y admin. Mis comisiones: solo el mecánico autenticado.
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'role:admin'])->group(function () {
+    Route::get('/comisiones', [\App\Http\Controllers\ComisionesController::class, 'index'])->name('comisiones.index');
+    Route::get('/comisiones/{mecanico}', [\App\Http\Controllers\ComisionesController::class, 'historial'])->whereNumber('mecanico')->name('comisiones.historial');
+    Route::get('/comisiones/{mecanico}/csv', [\App\Http\Controllers\ComisionesController::class, 'exportarCsv'])->whereNumber('mecanico')->name('comisiones.historial.csv');
+    Route::get('/comisiones/{mecanico}/pdf', [\App\Http\Controllers\ComisionesController::class, 'exportarPdf'])->whereNumber('mecanico')->name('comisiones.historial.pdf');
+});
+
+Route::middleware(['auth', 'role:mechanic'])->group(function () {
+    Route::get('/mis-comisiones', [\App\Http\Controllers\MisComisionesController::class, 'index'])->name('mis-comisiones.index');
 });

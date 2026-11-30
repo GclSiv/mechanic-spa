@@ -133,7 +133,7 @@ class RecepcionV2BusquedaTest extends TestCase
     public function test_mecanico_sigue_sin_acceso_al_listado_de_ordenes(): void
     {
         $this->ordenConVehiculo(['identifier_type' => 'serial', 'identifier_value' => 'SN-SEG']);
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)
             ->get(route('repair-orders.lista', ['buscar' => 'SN-SEG']))

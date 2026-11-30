@@ -47,7 +47,11 @@ class RecepcionController extends Controller
         $brands = Brand::with('vehicleModels')->get();
         
         // 2. Mandamos todos los Clientes JUNTO con sus Vehículos para el selector dinámico
-        $clients = Client::with('vehicles')->get();
+        // Solo clientes activos para procesos nuevos; se conserva el cliente preseleccionado aunque esté inactivo.
+        $clientePreseleccionado = $request->integer('client_id') ?: 0;
+        $clients = Client::with('vehicles')
+            ->where(fn ($q) => $q->where('is_active', true)->orWhere('id', $clientePreseleccionado))
+            ->get();
 
         // 3. Preselección para "Nueva visita" (cliente y vehículo ya registrados)
         $preselect = [
@@ -126,6 +130,18 @@ class RecepcionController extends Controller
 
             $perfil = ClientFiscalProfile::with('client')->where('rfc', $rfc)->first();
 
+            if ($perfil && $perfil->client && ! $perfil->client->is_active) {
+                return response()->json([
+                    'fiscal' => null,
+                    'inactivo' => [
+                        'id'            => $perfil->client->id,
+                        'client_number' => $perfil->client->client_number,
+                        'nombre'        => trim(($perfil->client->first_name ?? '') . ' ' . ($perfil->client->last_name ?? '')),
+                        'mensaje'       => 'Este RFC pertenece a un cliente inactivo (' . $perfil->client->client_number . '). Reactívalo desde su expediente antes de registrar una recepción.',
+                    ],
+                ]);
+            }
+
             return response()->json([
                 'fiscal' => $perfil ? [
                     'client_id'    => $perfil->client_id,
@@ -143,9 +159,24 @@ class RecepcionController extends Controller
             return response()->json(['client' => null]);
         }
 
+        // Prefiere un cliente activo. Si solo existe uno inactivo, NO se ofrece como disponible:
+        // se informa y se pide reactivarlo desde su expediente (no se crea un duplicado).
         $client = Client::whereRaw('LOWER(first_name) = ?', [$first])
             ->whereRaw('LOWER(last_name) = ?', [$last])
+            ->orderByDesc('is_active')
             ->first();
+
+        if ($client && ! $client->is_active) {
+            return response()->json([
+                'client' => null,
+                'inactivo' => [
+                    'id'            => $client->id,
+                    'client_number' => $client->client_number,
+                    'nombre'        => trim(($client->first_name ?? '') . ' ' . ($client->last_name ?? '')),
+                    'mensaje'       => 'Existe un cliente inactivo con este nombre (' . $client->client_number . '). Reactívalo desde su expediente antes de registrar una recepción.',
+                ],
+            ]);
+        }
 
         return response()->json([
             'client' => $client ? [
@@ -194,7 +225,9 @@ class RecepcionController extends Controller
 
             if ($clienteExistente) {
                 throw ValidationException::withMessages([
-                    'first_name' => 'Ya existe un cliente con este nombre. Selecciónalo en la lista en lugar de registrarlo de nuevo.',
+                    'first_name' => $clienteExistente->is_active
+                        ? 'Ya existe un cliente con este nombre. Selecciónalo en la lista en lugar de registrarlo de nuevo.'
+                        : 'Existe un cliente inactivo con este nombre. Reactívalo en su ficha antes de registrar la recepción.',
                 ]);
             }
         }
@@ -217,6 +250,12 @@ class RecepcionController extends Controller
         // 2. Lógica del CLIENTE: ¿Es nuevo o ya existe?
         if ($request->client_id) {
             $client = Client::findOrFail($request->client_id);
+            // Un cliente inactivo no recibe recepciones nuevas. Su historial sigue disponible en su ficha.
+            if (! $client->is_active) {
+                throw ValidationException::withMessages([
+                    'client_id' => 'Este cliente está inactivo. Reactívalo en su ficha antes de registrar una recepción.',
+                ]);
+            }
             // Actualizar datos de contacto si el usuario los modificó en el formulario
             $updateData = array_filter([
                 'first_name' => $request->first_name ?: null,

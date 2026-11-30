@@ -34,7 +34,7 @@ class ClientExpedienteTest extends TestCase
 
     private function mecanico(): User
     {
-        return User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        return $this->mecanicoAutenticable();
     }
 
     private function cliente(string $nombre, string $telefono): Client

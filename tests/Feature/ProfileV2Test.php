@@ -15,7 +15,7 @@ class ProfileV2Test extends TestCase
 
     private function usuario(string $rol = User::ROLE_MECHANIC): User
     {
-        return User::factory()->create(['role' => $rol]);
+        return $rol === User::ROLE_MECHANIC ? $this->mecanicoAutenticable() : User::factory()->create(['role' => $rol]);
     }
 
     public static function rolesAutorizados(): array

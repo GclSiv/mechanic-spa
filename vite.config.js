@@ -2,6 +2,24 @@ import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
+import { copyFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// vite-plugin-pwa emite manifest.webmanifest en el outDir de Vite (public/build/) y lo precachea como ruta raíz.
+// manifestTransforms no lo elimina: Workbox vuelve a añadir las entradas adicionales después de esas transformaciones.
+// Esta copia pone el manifest en la raíz pública para que la entrada de precache exista y el Service Worker se instale.
+const manifestRaizPwa = () => ({
+    name: 'manifest-raiz-pwa',
+    apply: 'build',
+    closeBundle() {
+        const origen = fileURLToPath(new URL('./public/build/manifest.webmanifest', import.meta.url));
+        const destino = fileURLToPath(new URL('./public/manifest.webmanifest', import.meta.url));
+        if (!existsSync(origen)) {
+            throw new Error(`manifest-raiz-pwa: no existe ${origen} tras el build`);
+        }
+        copyFileSync(origen, destino);
+    },
+});
 
 export default defineConfig({
     server: {
@@ -12,6 +30,7 @@ export default defineConfig({
         },
     },
     plugins: [
+        manifestRaizPwa(),
         laravel({
             input: 'resources/js/app.js',
             refresh: true,

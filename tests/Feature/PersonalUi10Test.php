@@ -31,7 +31,7 @@ class PersonalUi10Test extends TestCase
 
     private function mecanico(): User
     {
-        return User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        return $this->mecanicoAutenticable();
     }
 
     private function tipo(string $nombre): MechanicType

@@ -61,7 +61,7 @@ class RecepcionesUi6aTest extends TestCase
 
     public function test_mecanico_recibe_403_en_el_listado(): void
     {
-        $mecanico = User::factory()->create(['role' => User::ROLE_MECHANIC]);
+        $mecanico = $this->mecanicoAutenticable();
 
         $this->actingAs($mecanico)
             ->get(route('recepcion.index'))
