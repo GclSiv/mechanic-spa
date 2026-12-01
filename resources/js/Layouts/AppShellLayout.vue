@@ -4,6 +4,7 @@
 import { computed, ref, watch } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
+import PwaInstallButton from '../Components/PwaInstallButton.vue';
 
 const page = usePage();
 const { t } = useI18n();
@@ -145,6 +146,7 @@ const grupos = computed(() => {
                 <p class="truncate px-3 text-ds-label text-white/80">{{ auth.user?.name }}</p>
                 <div class="mt-1 space-y-0.5">
                     <Link :href="route('profile.edit')" class="ds-focus block whitespace-nowrap rounded-lg px-3 py-2 text-ds-control text-white/75 hover:bg-white/10 hover:text-white">{{ t('shell.miPerfil') }}</Link>
+                    <PwaInstallButton />
                     <Link :href="route('logout')" method="post" as="button" class="ds-focus block w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-ds-control text-white/75 hover:bg-white/10 hover:text-white">{{ t('shell.cerrarSesion') }}</Link>
                 </div>
             </div>

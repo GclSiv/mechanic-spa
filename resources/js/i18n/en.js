@@ -25,6 +25,7 @@ export default {
         recepcion: 'Reception', taller: 'Workshop', ordenes: 'Orders', refacciones: 'Parts', herramientas: 'Tools', personal: 'Staff',
         caja: 'Cash', reportes: 'Reports', configuracion: 'Settings', modulos: 'Modules', miTrabajo: 'My work', misOrdenes: 'My orders',
         miPerfil: 'My profile', cerrarSesion: 'Log out', centroOperativo: 'Operations center', menu: 'Menu',
+        instalarApp: 'Install app', instalarTitulo: 'Install app', instalarDescripcion: 'You can install the system on your device for quicker access to the workshop tools.', instalarIos1: 'Open the system in Safari.', instalarIos2: 'Tap Share.', instalarIos3: 'Select Add to Home Screen.', instalarIos4: 'Confirm the installation.', cerrar: 'Close',
     },
     estadoUi: { recibido: 'Reception', diagnostico: 'In diagnosis', 'espera-piezas': 'Awaiting parts', 'en-reparacion': 'In repair', reparado: 'Ready for pickup', entregado: 'Delivered', rechazado: 'Rejected' },
     ordenesLista: {

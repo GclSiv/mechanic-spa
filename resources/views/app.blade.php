@@ -13,6 +13,7 @@
 
         <!-- PWA Icons -->
         <link rel="apple-touch-icon" href="/images/pwa-apple-180x180.png">
+        <link rel="manifest" href="/manifest.webmanifest">
         <link rel="icon" type="image/png" sizes="192x192" href="/images/pwa-192x192.png">
         <link rel="icon" type="image/png" sizes="512x512" href="/images/pwa-512x512.png">
 

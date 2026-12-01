@@ -25,6 +25,7 @@ export default {
         recepcion: 'Recepción', taller: 'Taller', ordenes: 'Órdenes', refacciones: 'Refacciones', herramientas: 'Herramientas', personal: 'Personal',
         caja: 'Caja', reportes: 'Reportes', configuracion: 'Configuración', modulos: 'Módulos', miTrabajo: 'Mi trabajo', misOrdenes: 'Mis órdenes',
         miPerfil: 'Mi perfil', cerrarSesion: 'Cerrar sesión', centroOperativo: 'Centro operativo', menu: 'Menú',
+        instalarApp: 'Instalar aplicación', instalarTitulo: 'Instalar aplicación', instalarDescripcion: 'Puedes instalar el sistema en tu dispositivo para acceder más fácilmente a las herramientas del taller.', instalarIos1: 'Abre el sistema en Safari.', instalarIos2: 'Presiona Compartir.', instalarIos3: 'Selecciona Agregar a pantalla de inicio.', instalarIos4: 'Confirma la instalación.', cerrar: 'Cerrar',
     },
     estadoUi: { recibido: 'Recepción', diagnostico: 'En diagnóstico', 'espera-piezas': 'Esperando piezas', 'en-reparacion': 'En reparación', reparado: 'Listo para recoger', entregado: 'Entregado', rechazado: 'Rechazado' },
     ordenesLista: {

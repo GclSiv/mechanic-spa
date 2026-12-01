@@ -6,6 +6,7 @@ import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createApp, h } from 'vue';
 import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 import { i18n } from './i18n/index.js';
+import './lib/usePwaInstall.js'; // Captura beforeinstallprompt desde el arranque de la aplicación
 
 
 const appName = import.meta.env.VITE_APP_NAME || 'Taller';
