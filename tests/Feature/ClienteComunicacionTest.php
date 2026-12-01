@@ -112,7 +112,7 @@ class ClienteComunicacionTest extends TestCase
         app(CreateQuoteAction::class)->execute($order); // queda en borrador
 
         $this->mostrar($this->admin(), $order)->assertInertia(fn (Assert $page) => $page
-            ->where('comunicacion.autorizacion', 'sin_pendiente')
+            ->where('comunicacion.autorizacion', 'borrador_sin_enviar')
             ->where('comunicacion.cotizacion_actual.status', Quote::BORRADOR)
             ->where('comunicacion.total_cotizaciones', 1));
     }

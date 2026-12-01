@@ -88,8 +88,10 @@ const fotosAvance = computed(() => (props.orden.avance_photos ?? props.orden.ava
 const pendienteAutorizacion = computed(() => Number(props.estado_financiero?.pendiente_autorizacion ?? 0));
 const dinero = (n) => '$' + Number(n ?? 0).toFixed(2);
 const saldoTexto = computed(() => {
-    const saldo = Number(props.estado_financiero?.saldo_autorizado ?? 0);
-    return saldo <= 0 ? t('expediente.liquidado') : dinero(saldo);
+    const ef = props.estado_financiero ?? {};
+    if (Number(ef.total_autorizado ?? 0) <= 0) return t('expediente.sinPresupuesto');
+    if (ef.liquidado === true) return t('expediente.liquidado');
+    return dinero(ef.saldo_autorizado);
 });
 const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 const fechaRecepcion = computed(() => fecha(props.recepcion?.created_at));

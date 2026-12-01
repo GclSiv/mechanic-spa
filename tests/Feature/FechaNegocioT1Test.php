@@ -79,6 +79,12 @@ class FechaNegocioT1Test extends TestCase
 
         $quote = app(CreateQuoteAction::class)->execute($orden);
 
+        // Flujo aprobado (QA-COT-02): el borrador no tiene vigencia activa hasta solicitar autorización.
+        $this->assertNull($quote->valid_until);
+
+        $quote->markSent(); // primera solicitud de autorización: aquí empieza la vigencia
+        $quote->refresh();
+
         $this->assertSame('2026-12-12', Carbon::parse($quote->valid_until)->toDateString());
     }
 

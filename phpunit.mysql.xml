@@ -15,6 +15,9 @@
         <testsuite name="Timezone">
             <directory>tests/Feature/Timezone</directory>
         </testsuite>
+        <testsuite name="Concurrencia">
+            <directory>tests/Feature/Concurrencia</directory>
+        </testsuite>
     </testsuites>
     <php>
         <env name="APP_ENV" value="testing" force="true"/>

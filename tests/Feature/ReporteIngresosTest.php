@@ -165,9 +165,13 @@ class ReporteIngresosTest extends TestCase
 
     public function test_fin_002_el_periodo_usa_la_fecha_de_pago_no_la_de_entrega(): void
     {
-        $orden = $this->orden('entregado');
+        // Preparación: la orden se cotiza y autoriza abierta; después se marca como entregada.
+        $orden = $this->orden();
         $this->concepto($orden, 1000);
         $this->autorizar($orden, 1000);
+        $orden->update(['status_id' => RepairOrderStatus::firstOrCreate(
+            ['slug' => 'entregado'], ['name' => 'entregado', 'color_class' => 'bg-gray-500'],
+        )->id]);
         $orden->forceFill(['updated_at' => Carbon::create(2026, 11, 28, 12)])->saveQuietly();
         $this->pago($orden, 1000, Carbon::create(2026, 12, 3, 12), $orden->quotes()->first());
 

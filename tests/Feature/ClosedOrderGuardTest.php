@@ -71,6 +71,12 @@ class ClosedOrderGuardTest extends TestCase
         return User::factory()->create(['role' => User::ROLE_ADMIN]);
     }
 
+    /** Cierra la orden DESPUÉS de preparar sus cotizaciones (un fixture no puede cotizar una orden cerrada). */
+    private function cerrarOrden(RepairOrder $orden, string $slug): void
+    {
+        $orden->update(['status_id' => $this->estado($slug)->id]);
+    }
+
     // ── Diagnóstico: orden cerrada bloqueada para todos los roles ─────────
 
     public function test_admin_no_puede_registrar_diagnostico_en_orden_entregada(): void
@@ -428,9 +434,10 @@ class ClosedOrderGuardTest extends TestCase
     public function test_nadie_envia_aprueba_rechaza_ni_elimina_cotizaciones_en_orden_cerrada(string $slug): void
     {
         [, $mec] = $this->mechanic();
-        $orden = $this->orden($slug, $mec);
+        $orden = $this->orden('en-reparacion', $mec);
         $enviada = $this->cotizacion($orden, Quote::ENVIADA);
         $borrador = $this->cotizacion($orden, Quote::BORRADOR, Quote::KIND_ADICIONAL);
+        $this->cerrarOrden($orden, $slug);
         $admin = $this->admin();
 
         $this->actingAs($admin)
@@ -460,8 +467,9 @@ class ClosedOrderGuardTest extends TestCase
     public function test_cliente_no_acepta_ni_rechaza_cotizacion_de_orden_cerrada(string $slug): void
     {
         [, $mec] = $this->mechanic();
-        $orden = $this->orden($slug, $mec);
+        $orden = $this->orden('en-reparacion', $mec);
         $enviada = $this->cotizacion($orden, Quote::ENVIADA);
+        $this->cerrarOrden($orden, $slug);
         $token = $orden->fresh()->tracking_token;
 
         $this->post(route('tracking.quote.accept', [$token, $enviada]), [
@@ -481,8 +489,9 @@ class ClosedOrderGuardTest extends TestCase
     public function test_tracking_de_orden_cerrada_no_invita_a_aprobar_ni_ofrece_acciones(string $slug): void
     {
         [, $mec] = $this->mechanic();
-        $orden = $this->orden($slug, $mec);
+        $orden = $this->orden('en-reparacion', $mec);
         $this->cotizacion($orden, Quote::ENVIADA);
+        $this->cerrarOrden($orden, $slug);
 
         $this->get(route('tracking.show', ['token' => $orden->fresh()->tracking_token]))
             ->assertOk()

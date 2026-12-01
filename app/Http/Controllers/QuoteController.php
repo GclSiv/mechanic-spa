@@ -6,6 +6,8 @@ use App\Actions\Quotes\CreateQuoteAction;
 use App\Models\Quote;
 use App\Models\RepairOrder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class QuoteController extends Controller
 {
@@ -107,12 +109,19 @@ class QuoteController extends Controller
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. Las cotizaciones son de solo lectura.');
         abort_unless($quote->repair_order_id === $order->id, 404);
 
-        if ($quote->status !== Quote::BORRADOR) {
-            return back()->withErrors(['status' => 'Solo se pueden eliminar borradores.']);
-        }
+        // Bloqueo de la orden y recarga dentro de la transacción: una petición obsoleta no puede borrar
+        // una cotización que ya fue enviada o aprobada.
+        DB::transaction(function () use ($order, $quote) {
+            $order->bloquearParaCambioFinanciero();
+            $actual = Quote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
 
-        $quote->items()->delete();
-        $quote->delete();
+            if ($actual->status !== Quote::BORRADOR) {
+                throw ValidationException::withMessages(['status' => 'Solo se pueden eliminar borradores.']);
+            }
+
+            $actual->items()->delete();
+            $actual->delete();
+        });
 
         return back()->with('success', 'Borrador eliminado.');
     }

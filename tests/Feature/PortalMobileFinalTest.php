@@ -208,7 +208,8 @@ class PortalMobileFinalTest extends TestCase
         $this->cotizacion($orden, Quote::ENVIADA);
         $vigente = $this->cotizacion($orden, Quote::ENVIADA);
         $this->cotizacion($orden, Quote::RECHAZADA);
-        $this->cotizacion($orden, Quote::REEMPLAZADA);
+        // Reemplazada que NUNCA se envió: no debe aparecer en el portal público (QA-COT-02).
+        $reemplazadaNuncaEnviada = $this->cotizacion($orden, Quote::REEMPLAZADA);
         $this->cotizacion($orden, Quote::ENVIADA, Quote::KIND_PRINCIPAL, [
             'valid_until' => PeriodoNegocio::hoyMas(-1),
         ]);
@@ -218,14 +219,16 @@ class PortalMobileFinalTest extends TestCase
             ->assertOk()
             ->inertiaProps('quotes');
 
-        $this->assertCount(7, $cotizaciones);
+        // 8 filas creadas: el borrador y la reemplazada nunca enviada quedan fuera -> 6 públicas.
+        $this->assertCount(6, $cotizaciones);
+        $this->assertNotContains($reemplazadaNuncaEnviada->id, array_column($cotizaciones, 'id'), 'Una reemplazada nunca enviada no debe estar en el portal.');
         $this->assertNotContains(Quote::BORRADOR, array_column($cotizaciones, 'status'));
 
         $visibles = array_values(array_filter($cotizaciones, fn (array $q) => $q['bloque'] === 'visible'));
         $historicas = array_values(array_filter($cotizaciones, fn (array $q) => $q['bloque'] === 'historico'));
 
         $this->assertCount(3, $visibles);
-        $this->assertCount(4, $historicas);
+        $this->assertCount(3, $historicas); // rechazada, enviada no vigente y enviada vencida
         $this->assertSame($vigente->id, $visibles[0]['id']);
         $this->assertSame(
             // Prioridad visual: enviada vigente que requiere decisión primero, luego aprobadas.

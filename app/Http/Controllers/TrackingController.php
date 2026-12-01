@@ -149,8 +149,9 @@ class TrackingController extends Controller
     {
         $order = $this->findOrder($token);
         abort_unless($quote->repair_order_id === $order->id, 404);
-        // Un borrador nunca se muestra al cliente: solo cotizaciones enviadas o posteriores
+        // Un borrador nunca se muestra al cliente, ni una reemplazada que nunca se envió
         abort_if($quote->status === Quote::BORRADOR, 404);
+        abort_if($quote->status === Quote::REEMPLAZADA && $quote->sent_at === null, 404);
 
         $quote->load('items');
         $settings = Setting::current();
@@ -232,7 +233,11 @@ class TrackingController extends Controller
 
         $data = $request->validate(['motivo' => 'nullable|string|max:255']);
 
-        $quote->reject($data['motivo'] ?? null);
+        try {
+            $quote->reject($data['motivo'] ?? null);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors(['quote' => $e->validator->errors()->first('status')]);
+        }
 
         return back()->with('success', 'Cotización rechazada. El taller te contactará.');
     }
@@ -311,8 +316,10 @@ class TrackingController extends Controller
      */
     private function cotizacionesPublicas(RepairOrder $order, string $token, bool $cerrada): \Illuminate\Support\Collection
     {
+        // Un borrador nunca es público. Una reemplazada solo es pública si llegó a enviarse al cliente.
         $cotizaciones = $order->quotes()
             ->where('status', '!=', Quote::BORRADOR)
+            ->where(fn ($q) => $q->where('status', '!=', Quote::REEMPLAZADA)->orWhereNotNull('sent_at'))
             ->with('items')
             ->get();
 

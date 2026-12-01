@@ -21,8 +21,8 @@ const porVersion = (a, b) => b.version - a.version;
 const principales = computed(() => quotes.value.filter((q) => q.kind === 'principal').sort(porVersion));
 const adicionales = computed(() => quotes.value.filter((q) => q.kind === 'adicional').sort(porVersion));
 const hayPrincipalAprobada = computed(() => principales.value.some((q) => q.status === 'aprobada'));
-const enviadaPrincipal = computed(() => principales.value.some((q) => q.status === 'enviada'));
-const enviadaAdicional = computed(() => adicionales.value.some((q) => q.status === 'enviada'));
+const enviadaPrincipal = computed(() => principales.value.some((q) => q.status === 'enviada' && !q.vencida));
+const enviadaAdicional = computed(() => adicionales.value.some((q) => q.status === 'enviada' && !q.vencida));
 // Adicional: solo tiene sentido si hay conceptos no autorizados (flag derivado en backend).
 const sinConceptosNuevos = computed(() => !(props.orden?.items ?? []).some((i) => !i.autorizado));
 
@@ -78,6 +78,26 @@ const eliminarBorrador = (quote) => {
 
 const marcarEnviada = (quote) => {
     router.patch(route('repair-orders.quotes.send', [props.orden.id, quote.id]), {}, { preserveScroll: true });
+};
+
+// Solo abre WhatsApp si la solicitud de autorización se registró con éxito.
+// Si el navegador bloquea la ventana, se ofrece un enlace visible: la solicitud ya quedó registrada.
+const waFallback = ref(null);
+
+const solicitarYWhatsapp = (quote) => {
+    router.patch(route('repair-orders.quotes.send', [props.orden.id, quote.id]), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            const url = whatsappLink(quote);
+            const ventana = window.open(url, '_blank');
+            if (ventana) {
+                ventana.opener = null;
+                waFallback.value = null;
+            } else {
+                waFallback.value = { quoteId: quote.id, url };
+            }
+        },
+    });
 };
 
 // Aprobación registrada por el asesor
@@ -186,17 +206,25 @@ const rechazar = (quote) => {
                 </p>
                 <p v-if="q.status === 'rechazada' && q.rejection_reason" class="mt-2 text-ds-caption text-red-700">{{ q.rejection_reason }}</p>
 
+                <p v-if="q.status === 'borrador'" class="mt-3 text-ds-caption text-ink-muted">{{ $t('quotesPanel.borradorAviso') }}</p>
+                <p v-if="q.status === 'enviada' && q.vencida" class="mt-3 text-ds-caption text-red-700">{{ $t('quotesPanel.vencidaAviso') }}</p>
+                <div v-if="waFallback && waFallback.quoteId === q.id" class="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-ds-caption text-ink">
+                    <p>{{ $t('quotesPanel.waBloqueado') }}</p>
+                    <a :href="waFallback.url" target="_blank" rel="noopener" class="ds-focus mt-1 inline-block font-semibold text-navy underline">{{ $t('quotesPanel.abrirWhatsapp') }}</a>
+                </div>
                 <div class="mt-4 flex flex-wrap gap-2 text-ds-caption font-semibold">
                     <template v-if="!cerrada">
                         <button v-if="q.status === 'borrador'" type="button" @click="eliminarBorrador(q)"
                             class="ds-focus rounded-lg border border-line px-3 py-1.5 text-red-700 transition hover:border-red-300">{{ $t('quotesPanel.eliminar') }}</button>
                         <button v-if="q.status === 'borrador'" type="button" @click="marcarEnviada(q)"
                             class="ds-focus rounded-lg bg-navy px-3 py-1.5 text-white transition hover:opacity-90">{{ $t('quotesPanel.marcarEnviada') }}</button>
-                        <a v-if="q.status === 'borrador' || q.status === 'enviada'" :href="whatsappLink(q)" target="_blank" rel="noopener"
+                        <button v-if="q.status === 'borrador'" type="button" @click="solicitarYWhatsapp(q)"
+                            class="ds-focus rounded-lg bg-navy px-3 py-1.5 text-white transition hover:opacity-90">{{ $t('quotesPanel.solicitarYWhatsapp') }}</button>
+                        <a v-if="q.status === 'enviada' && !q.vencida" :href="whatsappLink(q)" target="_blank" rel="noopener"
                             class="ds-focus rounded-lg border border-line px-3 py-1.5 text-ink transition hover:border-navy">{{ $t('quotesPanel.enviarWhatsapp') }}</a>
-                        <button v-if="q.status === 'enviada'" type="button" @click="abrirAprobar(q)"
+                        <button v-if="q.status === 'enviada' && !q.vencida" type="button" @click="abrirAprobar(q)"
                             class="ds-focus rounded-lg bg-navy px-3 py-1.5 text-white transition hover:opacity-90">{{ $t('quotesPanel.registrarAprobacion') }}</button>
-                        <button v-if="q.status === 'enviada'" type="button" @click="rechazar(q)"
+                        <button v-if="q.status === 'enviada' && !q.vencida" type="button" @click="rechazar(q)"
                             class="ds-focus rounded-lg border border-line px-3 py-1.5 text-red-700 transition hover:border-red-300">{{ $t('quotesPanel.registrarRechazo') }}</button>
                     </template>
                     <a :href="route('repair-orders.quotes.pdf', { order: orden.id, quote: q.id })" target="_blank" rel="noopener"

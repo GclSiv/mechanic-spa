@@ -26,6 +26,19 @@ class ReportsV2Test extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Los fixtures se crean con now(): se congela el reloj dentro del periodo que consulta el reporte.
+        Carbon::setTestNow(Carbon::create(2026, 11, 15, 12, 0, 0, 'America/Mexico_City'));
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
     private function admin(): User
     {
         return User::factory()->create(['role' => User::ROLE_ADMIN]);

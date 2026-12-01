@@ -468,6 +468,8 @@ class FinancialStateA2Test extends TestCase
 
         $adicional = app(CreateQuoteAction::class)->execute($order, null, Quote::KIND_ADICIONAL);
         $adicional->update(['total' => 800]);
+        // Preparación: solo una cotización enviada puede rechazarse (flujo real: crear, enviar, rechazar).
+        $adicional->markSent();
         $adicional->reject('El cliente no autorizó');
 
         $e = $this->estado($order);

@@ -163,8 +163,12 @@ class ClienteAceptaSeguimientoTest extends TestCase
 
     public function test_orden_cerrada_no_admite_aceptacion(): void
     {
-        $order = $this->orden('entregado');
+        // Preparación: cotización enviada con la orden abierta; después se cierra la orden.
+        $order = $this->orden();
         $quote = $this->enviada($order);
+        $order->update(['status_id' => RepairOrderStatus::firstOrCreate(
+            ['slug' => 'entregado'], ['name' => 'entregado', 'color_class' => 'bg-gray-500'],
+        )->id]);
 
         $this->aceptar($order, $quote)->assertSessionHasErrors('quote');
 

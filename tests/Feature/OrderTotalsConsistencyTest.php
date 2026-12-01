@@ -27,7 +27,8 @@ class OrderTotalsConsistencyTest extends TestCase
             ['slug' => 'entregado'], ['name' => 'Entregado', 'color_class' => 'bg-gray-500']
         );
 
-        $order = RepairOrder::factory()->create(['tax_rate' => 16, 'status_id' => $entregado->id]);
+        // Preparación: la orden se abre, se cotiza, se autoriza y se paga; al final se cierra como entregada.
+        $order = RepairOrder::factory()->create(['tax_rate' => 16]);
 
         RepairOrderItem::create([
             'repair_order_id' => $order->id, 'type' => 'part', 'description' => 'Balata',
@@ -41,6 +42,7 @@ class OrderTotalsConsistencyTest extends TestCase
         // A2: el pago solo puede registrarse contra lo autorizado
         app(\App\Actions\Quotes\CreateQuoteAction::class)->execute($order)->approve('presencial', 'Cliente de prueba');
         Payment::create(['repair_order_id' => $order->id, 'amount' => 100, 'payment_method' => 'Cash']);
+        $order->update(['status_id' => $entregado->id]);
 
         return $order;
     }

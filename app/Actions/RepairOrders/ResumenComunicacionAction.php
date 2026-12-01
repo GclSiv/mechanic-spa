@@ -11,15 +11,15 @@ use Illuminate\Support\Collection;
  * Representación derivada y autoritativa de la comunicación con el cliente (solo owner/admin).
  *
  * Solo lee: no persiste estado nuevo, no modifica la lógica financiera (A2) y no es un valor de
- * repair_orders.status. La "autorización" se deriva de las cotizaciones existentes.
- *
- * Cotización "actual": la más reciente (mayor versión) que corresponde al estado derivado.
- * El historial completo sigue en la pestaña Cotizaciones.
+ * repair_orders.status. La comunicación (cotizaciones) y el trabajo pendiente de autorización
+ * (importes A2) son fuentes distintas y se presentan por separado.
  */
 final class ResumenComunicacionAction
 {
     public const SIN_PENDIENTE = 'sin_pendiente';
+    public const BORRADOR = 'borrador_sin_enviar';
     public const ESPERANDO = 'esperando_autorizacion';
+    public const VENCIDA = 'vencida';
     public const AUTORIZADA = 'autorizada';
     public const RECHAZADA = 'rechazada';
 
@@ -46,8 +46,9 @@ final class ResumenComunicacionAction
             ]))) ?: null,
             'autorizacion'       => $autorizacion,
             // Nota derivada: hay autorización vigente, pero una adicional fue rechazada (rechazo parcial).
-            // Solo aplica a 'autorizada'. No cambia la cotización actual ni la lógica financiera.
             'adicional_rechazado' => $autorizacion === self::AUTORIZADA && $this->hayAdicionalRechazado($cotizaciones),
+            // Fuente financiera separada: conceptos sin autorizar (A2). No depende del estado de las cotizaciones.
+            'trabajo_pendiente_autorizacion' => $this->trabajoPendiente($order),
             'cotizacion_actual'  => $actual ? $this->resumen($actual) : null,
             'total_cotizaciones' => $cotizaciones->count(),
         ];
@@ -56,17 +57,28 @@ final class ResumenComunicacionAction
     /** @param Collection<int, Quote> $cotizaciones */
     private function autorizacion(Collection $cotizaciones): string
     {
-        if ($cotizaciones->contains(fn (Quote $q) => $q->status === Quote::ENVIADA)) {
+        if ($cotizaciones->contains(fn (Quote $q) => $q->status === Quote::ENVIADA && ! $q->isExpired())) {
             return self::ESPERANDO;
         }
         if ($cotizaciones->contains(fn (Quote $q) => $q->status === Quote::APROBADA)) {
             return self::AUTORIZADA;
         }
+        if ($cotizaciones->contains(fn (Quote $q) => $q->status === Quote::ENVIADA && $q->isExpired())) {
+            return self::VENCIDA;
+        }
         if ($cotizaciones->contains(fn (Quote $q) => $q->status === Quote::RECHAZADA)) {
             return self::RECHAZADA;
         }
+        if ($cotizaciones->contains(fn (Quote $q) => $q->status === Quote::BORRADOR)) {
+            return self::BORRADOR;
+        }
 
         return self::SIN_PENDIENTE;
+    }
+
+    private function trabajoPendiente(RepairOrder $order): bool
+    {
+        return (float) app(EstadoFinancieroAction::class)->execute($order)['pendiente_autorizacion'] > 0;
     }
 
     /** @param Collection<int, Quote> $cotizaciones */
@@ -78,14 +90,14 @@ final class ResumenComunicacionAction
     /** @param Collection<int, Quote> $cotizaciones */
     private function cotizacionActual(Collection $cotizaciones, string $autorizacion): ?Quote
     {
-        $estado = match ($autorizacion) {
-            self::ESPERANDO => Quote::ENVIADA,
-            self::AUTORIZADA => Quote::APROBADA,
-            self::RECHAZADA => Quote::RECHAZADA,
-            default => Quote::BORRADOR, // solo para el taller: un borrador nunca se menciona al cliente
+        return match ($autorizacion) {
+            self::ESPERANDO => $cotizaciones->first(fn (Quote $q) => $q->status === Quote::ENVIADA && ! $q->isExpired()),
+            self::VENCIDA => $cotizaciones->first(fn (Quote $q) => $q->status === Quote::ENVIADA && $q->isExpired()),
+            self::AUTORIZADA => $cotizaciones->first(fn (Quote $q) => $q->status === Quote::APROBADA),
+            self::RECHAZADA => $cotizaciones->first(fn (Quote $q) => $q->status === Quote::RECHAZADA),
+            self::BORRADOR => $cotizaciones->first(fn (Quote $q) => $q->status === Quote::BORRADOR),
+            default => null,
         };
-
-        return $cotizaciones->first(fn (Quote $q) => $q->status === $estado);
     }
 
     /** @return array<string, mixed> */
@@ -98,6 +110,8 @@ final class ResumenComunicacionAction
             'version'          => $q->version,
             'total'            => round((float) $q->total, 2),
             'status'           => $q->status,
+            'vencida'          => $q->vencida,
+            'valid_until'      => $q->valid_until?->toDateString(),
             'sent_at'          => $this->iso($q->sent_at),
             'responded_at'     => $this->iso($q->approved_at ?? $q->rejected_at),
             'aprobada_por'     => $q->approved_by_name,

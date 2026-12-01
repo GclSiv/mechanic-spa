@@ -177,6 +177,8 @@ class EstadosFinancierosLoteTest extends TestCase
         $this->concepto($o, 'part', 1000);
         $q = app(CreateQuoteAction::class)->execute($o, null, Quote::KIND_PRINCIPAL);
         $q->update(['total' => 1000]);
+        // Preparación: solo una cotización enviada puede rechazarse (flujo real: crear, enviar, rechazar).
+        $q->markSent();
         $q->reject('Cliente no acepta');
 
         $e = $this->assertParidad($o);
@@ -218,6 +220,8 @@ class EstadosFinancierosLoteTest extends TestCase
         $this->concepto($c, 'part', 1000);
         $qc = app(CreateQuoteAction::class)->execute($c, null, Quote::KIND_PRINCIPAL);
         $qc->update(['total' => 1000]);
+        // Preparación: solo una cotización enviada puede rechazarse (flujo real: crear, enviar, rechazar).
+        $qc->markSent();
         $qc->reject(null);
 
         $d = $this->orden();

@@ -15,6 +15,8 @@ const VARIANTE = {
     esperando_autorizacion: 'warning',
     autorizada: 'success',
     rechazada: 'danger',
+    borrador_sin_enviar: 'neutral',
+    vencida: 'warning',
 };
 
 const cotizacion = computed(() => props.comunicacion.cotizacion_actual);
@@ -69,8 +71,10 @@ const folio = (q) => q.folio ?? '#' + q.id;
                 {{ $t('comunicacion.motivo') }}: {{ cotizacion.rejection_reason }}
             </p>
         </div>
+        <p v-else-if="comunicacion.total_cotizaciones > 0" class="mt-4 text-ds-caption text-ink-muted">{{ $t('comunicacion.sinCotizacionVigente') }}</p>
         <p v-else class="mt-4 text-ds-caption text-ink-muted">{{ $t('comunicacion.sinCotizacion') }}</p>
 
+        <p v-if="comunicacion.trabajo_pendiente_autorizacion" class="mt-3 text-ds-caption text-ink">{{ $t('comunicacion.trabajoPendiente') }}</p>
         <p class="mt-3 text-ds-caption text-ink-muted">{{ $t('comunicacion.historial', { n: comunicacion.total_cotizaciones }) }}</p>
     </section>
 </template>
