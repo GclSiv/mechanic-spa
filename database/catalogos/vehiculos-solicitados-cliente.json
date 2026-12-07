@@ -1,0 +1,7 @@
+{
+    "fuente": "Solicitud directa del cliente (CAT-01D). Sin licencia externa: datos capturados por el propietario.",
+    "marcas": [
+        { "marca": "Chevrolet", "modelos": ["Matiz"] },
+        { "marca": "Hyundai", "modelos": ["Grand i10 Sedán", "HB20", "Venue", "Santa Fe"] }
+    ]
+}

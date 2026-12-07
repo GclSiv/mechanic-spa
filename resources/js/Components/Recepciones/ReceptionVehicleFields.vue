@@ -72,6 +72,31 @@ watch(() => props.form.brand_id, (nuevo, anterior) => {
 
 const puedeCrearCatalogo = computed(() => !!page.props.auth?.isAdmin);
 
+// Búsqueda sin distinguir acentos ni mayúsculas (CAT-01D).
+const normalizarTexto = (texto) => (texto ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const busquedaMarca = ref("");
+const busquedaModelo = ref("");
+const marcasFiltradas = computed(() => {
+    const q = normalizarTexto(busquedaMarca.value);
+    return marcas.value.filter((b) => b.id == props.form.brand_id || !q || normalizarTexto(b.name).includes(q));
+});
+const modelosFiltrados = computed(() => {
+    const q = normalizarTexto(busquedaModelo.value);
+    return availableModels.value.filter((m) => m.id == props.form.vehicle_model_id || !q || normalizarTexto(m.name).includes(q));
+});
+const marcaSinCoincidencias = computed(() => busquedaMarca.value.trim() !== "" && marcasFiltradas.value.length === 0);
+const modeloSinCoincidencias = computed(() => busquedaModelo.value.trim() !== "" && modelosFiltrados.value.length === 0);
+
+// Abre el alta con el texto buscado como nombre inicial.
+function abrirAltaMarca() {
+    marcaNombre.value = busquedaMarca.value.trim();
+    marcaAbierta.value = true;
+}
+function abrirAltaModelo() {
+    modeloNombre.value = busquedaModelo.value.trim();
+    modeloAbierto.value = true;
+}
+
 const marcaAbierta = ref(false);
 const marcaNombre = ref('');
 const marcaError = ref('');
@@ -186,7 +211,7 @@ const years = computed(() => {
                             <button
                                 v-if="puedeCrearCatalogo"
                                 type="button"
-                                class="ds-focus text-ds-caption font-semibold text-navy hover:underline"
+                                class="ds-focus h-control-compact rounded-lg border border-navy px-3 text-ds-caption font-semibold text-navy hover:bg-surface-2"
                                 @click="marcaAbierta = !marcaAbierta"
                             >{{ t('clasificacionUi.nuevaMarca') }}</button>
                         </div>
@@ -199,11 +224,17 @@ const years = computed(() => {
                                 <button type="button" class="ds-focus h-control-compact rounded-lg border border-line px-3 text-ds-control font-semibold text-navy" @click="marcaAbierta = false">{{ t('clasificacionUi.cancelar') }}</button>
                             </div>
                         </div>
+                        <input v-model="busquedaMarca" type="search" :placeholder="t('clasificacionUi.buscarMarca')" :aria-label="t('clasificacionUi.buscarMarca')" :class="[input, 'mb-2']" />
                         <select id="rv-brand" v-model="form.brand_id" :aria-invalid="!!form.errors.brand_id" :class="cls('brand_id')">
                             <option value="" disabled>{{ t('recepcion_form.seleccione') }}</option>
-                            <option v-for="brand in marcas" :key="brand.id" :value="brand.id">{{ brand.name }}</option>
+                            <option v-for="brand in marcasFiltradas" :key="brand.id" :value="brand.id">{{ brand.name }}</option>
                         </select>
                         <p v-if="form.errors.brand_id" :class="errorText" role="alert">{{ form.errors.brand_id }}</p>
+                        <div v-if="marcaSinCoincidencias" class="mt-2 rounded-lg border border-dashed border-line-strong p-3">
+                            <p class="text-ds-caption text-ink-muted">{{ t('clasificacionUi.sinCoincidencias') }}</p>
+                            <button v-if="puedeCrearCatalogo" type="button" class="ds-focus mt-2 h-control-compact rounded-lg bg-navy px-3 text-ds-control font-semibold text-white" @click="abrirAltaMarca">{{ t('clasificacionUi.agregarComoMarca', { nombre: busquedaMarca.trim() }) }}</button>
+                            <p v-else class="mt-1 text-ds-caption text-ink-muted">{{ t('clasificacionUi.sinPermisoAlta') }}</p>
+                        </div>
                     </div>
                     <div>
                         <div class="mb-1 flex items-center justify-between">
@@ -211,7 +242,7 @@ const years = computed(() => {
                             <button
                                 v-if="puedeCrearCatalogo && form.brand_id"
                                 type="button"
-                                class="ds-focus text-ds-caption font-semibold text-navy hover:underline"
+                                class="ds-focus h-control-compact rounded-lg border border-navy px-3 text-ds-caption font-semibold text-navy hover:bg-surface-2"
                                 @click="modeloAbierto = !modeloAbierto"
                             >{{ t('clasificacionUi.nuevoModelo') }}</button>
                         </div>
@@ -224,11 +255,17 @@ const years = computed(() => {
                                 <button type="button" class="ds-focus h-control-compact rounded-lg border border-line px-3 text-ds-control font-semibold text-navy" @click="modeloAbierto = false">{{ t('clasificacionUi.cancelar') }}</button>
                             </div>
                         </div>
+                        <input v-model="busquedaModelo" type="search" :disabled="!form.brand_id" :placeholder="t('clasificacionUi.buscarModelo')" :aria-label="t('clasificacionUi.buscarModelo')" :class="[input, 'mb-2']" />
                         <select id="rv-model" v-model="form.vehicle_model_id" :disabled="!form.brand_id" :aria-invalid="!!form.errors.vehicle_model_id" :class="cls('vehicle_model_id')">
                             <option value="" disabled>{{ form.brand_id ? t('recepcion_form.seleccione') : t('recepcion_form.primerMarca') }}</option>
-                            <option v-for="m in availableModels" :key="m.id" :value="m.id">{{ m.name }}</option>
+                            <option v-for="m in modelosFiltrados" :key="m.id" :value="m.id">{{ m.name }}</option>
                         </select>
                         <p v-if="form.errors.vehicle_model_id" :class="errorText" role="alert">{{ form.errors.vehicle_model_id }}</p>
+                        <div v-if="modeloSinCoincidencias && form.brand_id" class="mt-2 rounded-lg border border-dashed border-line-strong p-3">
+                            <p class="text-ds-caption text-ink-muted">{{ t('clasificacionUi.sinCoincidencias') }}</p>
+                            <button v-if="puedeCrearCatalogo" type="button" class="ds-focus mt-2 h-control-compact rounded-lg bg-navy px-3 text-ds-control font-semibold text-white" @click="abrirAltaModelo">{{ t('clasificacionUi.agregarComoModelo', { nombre: busquedaModelo.trim() }) }}</button>
+                            <p v-else class="mt-1 text-ds-caption text-ink-muted">{{ t('clasificacionUi.sinPermisoAlta') }}</p>
+                        </div>
                     </div>
                 </template>
                 <div>

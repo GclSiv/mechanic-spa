@@ -267,6 +267,20 @@ Route::middleware(['auth'])->group(function () {
     // ========================================================
     // MÓDULO 4: CONFIGURACIÓN Y PERFIL
     // ========================================================
+    Route::controller(\App\Http\Controllers\CatalogoVehicularController::class)
+        ->prefix("configuracion/catalogo-vehicular")
+        ->middleware("role:admin")
+        ->name("catalogo-vehicular.")
+        ->group(function () {
+            Route::get("/", "index")->name("index");
+            Route::post("/marcas", "storeBrand")->name("marcas.store");
+            Route::patch("/marcas/{brand}", "updateBrand")->name("marcas.update");
+            Route::patch("/marcas/{brand}/activo", "toggleBrand")->name("marcas.toggle");
+            Route::post("/marcas/{brand}/modelos", "storeModel")->name("modelos.store");
+            Route::patch("/modelos/{model}", "updateModel")->name("modelos.update");
+            Route::patch("/modelos/{model}/activo", "toggleModel")->name("modelos.toggle");
+        });
+
     Route::controller(SettingController::class)->middleware('role:admin')->group(function () {
         Route::get('/configuracion', 'edit')->name('settings.edit');
         Route::put('/configuracion', 'update')->name('settings.update');

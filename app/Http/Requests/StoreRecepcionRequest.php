@@ -6,6 +6,7 @@ use App\Http\Requests\Concerns\ValidaClasificacionVehiculo;
 use App\Http\Requests\Concerns\ValidaRecepcionV2;
 use App\Models\Vehicle;
 use App\Models\VehicleType;
+use App\Support\CatalogoVehicularReglas;
 use App\Support\DiagramaDano;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -96,6 +97,11 @@ class StoreRecepcionRequest extends FormRequest
         $validator->after(function ($v) {
             if ($this->filled('vehicle_id') && ! $this->filled('client_id')) {
                 $v->errors()->add('vehicle_id', 'Un vehículo registrado solo puede usarse junto con su cliente.');
+            }
+
+            // CAT-01: marca y modelo nuevos deben estar activos y ser coherentes. Con vehículo existente no aplican.
+            if (! $this->filled('vehicle_id')) {
+                CatalogoVehicularReglas::validarAsociacion($v, $this->input('brand_id'), $this->input('vehicle_model_id'), null, true);
             }
 
             $this->validarSubtipoCompatible($v, $this->input('vehicle_type_id'));

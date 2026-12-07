@@ -97,6 +97,8 @@ const guardar = () => {
         <div class="mx-auto max-w-4xl space-y-6 p-4 md:p-6">
             <PageHeader title="Configuración" description="Datos del taller que aparecen en documentos, comunicaciones y seguimiento." />
 
+            <a :href="route('catalogo-vehicular.index')" class="inline-flex rounded-lg border border-line px-4 py-2 text-ds-body">Catálogo vehicular (marcas y modelos) →</a>
+
             <div v-if="seccionesConError.length" role="alert"
                  class="rounded-xl border border-danger bg-danger-soft px-4 py-3 text-ds-body text-danger-text">
                 Revisa los campos marcados en: {{ seccionesConError.join(', ') }}.

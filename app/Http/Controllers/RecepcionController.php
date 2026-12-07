@@ -44,7 +44,7 @@ class RecepcionController extends Controller
     public function create(Request $request)
     {
         // 1. Mandamos las Marcas y Modelos
-        $brands = Brand::with('vehicleModels')->get();
+        $brands = $this->marcasParaFormulario(null);
         
         // 2. Mandamos todos los Clientes JUNTO con sus Vehículos para el selector dinámico
         // Solo clientes activos para procesos nuevos; se conserva el cliente preseleccionado aunque esté inactivo.
@@ -386,6 +386,28 @@ class RecepcionController extends Controller
     }
 
     /** Catálogos de clasificación del vehículo para Crear y Editar. Solo lectura. */
+    /**
+     * CAT-01: marcas y modelos que se ofrecen en el formulario. Solo activos; el vehículo ya asociado conserva
+     * su marca y modelo aunque estén desactivados (historial sin cambios).
+     */
+    private function marcasParaFormulario(?Vehicle $vehiculo): \Illuminate\Support\Collection
+    {
+        $marcaActual = $vehiculo?->brand_id;
+        $modeloActual = $vehiculo?->model_id;
+
+        return Brand::with("vehicleModels")
+            ->get()
+            ->filter(fn (Brand $marca) => $marca->is_active || $marca->id === $marcaActual)
+            ->map(function (Brand $marca) use ($modeloActual) {
+                $marca->setRelation("vehicleModels", $marca->vehicleModels
+                    ->filter(fn (VehicleModel $m) => ($m->is_active && $marca->is_active) || $m->id === $modeloActual)
+                    ->values());
+
+                return $marca;
+            })
+            ->values();
+    }
+
     private function catalogosVehiculo(): array
     {
         return [
@@ -402,7 +424,7 @@ class RecepcionController extends Controller
     public function edit(Recepcion $recepcion)
     {
         $recepcion->load(['client', 'vehicle.brand', 'vehicle.vehicleModel', 'vehicle.vehicleType', 'items']);
-        $brands = Brand::with('vehicleModels')->get();
+        $brands = $this->marcasParaFormulario($recepcion->vehicle);
 
         // La relación `brand` sobrescribe la columna de texto al serializar; el texto histórico se lee crudo.
         $vehiculo = $recepcion->vehicle;

@@ -7,6 +7,7 @@ use App\Http\Requests\Concerns\ValidaRecepcionV2;
 use App\Models\ClientFiscalProfile;
 use App\Models\Recepcion;
 use App\Models\VehicleModel;
+use App\Support\CatalogoVehicularReglas;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -116,6 +117,9 @@ class UpdateRecepcionRequest extends FormRequest
                     $v->errors()->add('vehicle_model_id', 'El modelo no pertenece a la marca seleccionada.');
                 }
             }
+
+            // CAT-01: marca o modelo NUEVOS deben estar activos. El coherente marca-modelo ya se revisa arriba.
+            CatalogoVehicularReglas::validarAsociacion($v, $this->input('brand_id'), $this->input('vehicle_model_id'), $recepcion->vehicle, false);
 
             // Subtipo: se compara contra el tipo que quedará (el enviado, o el actual si no se envió).
             $tipoEfectivo = $this->has('vehicle_type_id') ? $this->input('vehicle_type_id') : $recepcion->vehicle?->vehicle_type_id;
