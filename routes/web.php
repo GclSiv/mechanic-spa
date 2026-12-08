@@ -225,6 +225,10 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/{order}/items', 'addItem')->name('items.store');
             Route::delete('/{order}/items/{item}', 'removeItem')->name('items.destroy');
 
+            // COT-03F: consumo y devolución explícitos de refacciones autorizadas (solo administración).
+            Route::post('/{order}/items/{item}/consumos', [\App\Http\Controllers\ConsumoRefaccionController::class, 'consumir'])->name('items.consumos.store')->middleware('role:admin');
+            Route::post('/{order}/items/{item}/devoluciones', [\App\Http\Controllers\ConsumoRefaccionController::class, 'devolver'])->name('items.devoluciones.store')->middleware('role:admin');
+
             // PDF con precios (cotización): solo admin/owner
             Route::get('/{order}/pdf', 'downloadPdf')->name('pdf')->middleware('role:admin');
 
@@ -285,6 +289,11 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/configuracion', 'edit')->name('settings.edit');
         Route::put('/configuracion', 'update')->name('settings.update');
     });
+
+    // COT-03FGH-QA02: interruptor de comisiones. Solo owner.
+    Route::patch('/configuracion/comisiones', [\App\Http\Controllers\ComisionesConfigController::class, 'update'])
+        ->middleware(['auth', 'role:owner'])
+        ->name('settings.comisiones.update');
     
     Route::controller(ProfileController::class)->group(function () {
         Route::get('/profile', 'edit')->name('profile.edit');
@@ -442,6 +451,12 @@ Route::middleware(['auth', 'own.order'])
         Route::post('/diagnosticos', [\App\Http\Controllers\DiagnosticReportController::class, 'store'])->name('diagnosticos.store');
         Route::patch('/diagnosticos/{reporte}', [\App\Http\Controllers\DiagnosticReportController::class, 'update'])->name('diagnosticos.update');
         Route::patch('/diagnosticos/{reporte}/finalizar', [\App\Http\Controllers\DiagnosticReportController::class, 'finalizar'])->name('diagnosticos.finalizar');
+        // COT-03G: ejecución de conceptos autorizados (admin y mecánico asignado).
+        Route::post('/items/{item}/ejecucion/iniciar', [\App\Http\Controllers\EjecucionConceptoController::class, 'iniciar'])->name('items.ejecucion.iniciar');
+        Route::post('/items/{item}/ejecucion/terminar', [\App\Http\Controllers\EjecucionConceptoController::class, 'terminar'])->name('items.ejecucion.terminar');
+        // COT-03FGH-QA02: decisión de comisión y validación administrativa (solo administración).
+        Route::patch('/items/{item}/comision', [\App\Http\Controllers\ComisionItemController::class, 'marcar'])->name('items.comision.marcar')->middleware('role:admin');
+        Route::post('/items/{item}/validar', [\App\Http\Controllers\ComisionItemController::class, 'validar'])->name('items.validar')->middleware('role:admin');
         Route::post('/solicitudes-refaccion', [\App\Http\Controllers\PartsRequestController::class, 'store'])->name('solicitudes.store');
         Route::patch('/solicitudes-refaccion/{solicitud}/cancelar', [\App\Http\Controllers\PartsRequestController::class, 'cancelar'])->name('solicitudes.cancelar');
         Route::patch('/solicitudes-refaccion/{solicitud}/revision', [\App\Http\Controllers\PartsRequestController::class, 'revisar'])

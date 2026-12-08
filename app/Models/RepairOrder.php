@@ -42,6 +42,21 @@ class RepairOrder extends Model
 
     protected static function booted(): void
     {
+        // COT-03H: una orden con historial económico u operativo protegido no se elimina físicamente.
+        static::deleting(function (RepairOrder $orden) {
+            $conceptos = \App\Models\RepairOrderItem::where('repair_order_id', $orden->id);
+            $protegida = $orden->quotes()->exists()
+                || $orden->payments()->exists()
+                || (clone $conceptos)->where(fn ($q) => $q->whereNotNull('quote_item_id')->orWhereNotNull('billed_quote_id'))->exists()
+                || \App\Models\StockMovement::whereIn('repair_order_item_id', (clone $conceptos)->select('id'))->exists();
+
+            if ($protegida) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order' => 'Esta orden tiene cotizaciones, pagos o movimientos de inventario. Su historial se conserva y no puede eliminarse.',
+                ]);
+            }
+        });
+
         static::creating(function (RepairOrder $order) {
             if (empty($order->tracking_token)) {
                 $order->tracking_token = \Illuminate\Support\Str::random(48);

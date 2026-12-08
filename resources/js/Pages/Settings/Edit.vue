@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import AppShellLayout from '@/Layouts/AppShellLayout.vue';
 import PageHeader from '@/Components/UI/PageHeader.vue';
 import ContentTabs from '@/Components/UI/ContentTabs.vue';
+import ComisionesConfigToggle from '@/Components/Trabajo/ComisionesConfigToggle.vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 
 const page = usePage();
-const props = defineProps({ settings: Object });
+const props = defineProps({ settings: Object, puede_configurar_comisiones: Boolean });
 
 // Campos que no se editan en esta pantalla (website, colores, clauses, etc.) viajan con su valor actual
 // para que la validación del servidor (campos obligatorios) los acepte y no se pierdan.
@@ -98,6 +99,7 @@ const guardar = () => {
             <PageHeader title="Configuración" description="Datos del taller que aparecen en documentos, comunicaciones y seguimiento." />
 
             <a :href="route('catalogo-vehicular.index')" class="inline-flex rounded-lg border border-line px-4 py-2 text-ds-body">Catálogo vehicular (marcas y modelos) →</a>
+            <ComisionesConfigToggle v-if="puede_configurar_comisiones" :activo="!!settings.generar_comisiones" />
 
             <div v-if="seccionesConError.length" role="alert"
                  class="rounded-xl border border-danger bg-danger-soft px-4 py-3 text-ds-body text-danger-text">

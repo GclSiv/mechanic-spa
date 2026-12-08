@@ -165,6 +165,7 @@ final class ComisionesPeriodoAction
         $conceptos = RepairOrderItem::query()
             ->where('type', 'labor')
             ->where('commission_model', RepairOrderItem::MODELO_FIXED)
+            ->whereNull('quote_item_id')
             ->whereNotNull('mechanic_id')
             ->where('created_at', '>=', $inicio)
             ->where('created_at', '<', $fin)
@@ -175,7 +176,19 @@ final class ComisionesPeriodoAction
             ])
             ->get(['id', 'repair_order_id', 'service_id', 'description', 'mechanic_id', 'subtotal', 'commission_amount_snapshot', 'created_at']);
 
-        return ['ordenes' => $ordenes, 'conceptos' => $conceptos];
+        // COT-03FGH-QA02: comisiones devengadas por validación. La fecha es la de devengo, nunca updated_at.
+        $devengadas = RepairOrderItem::query()
+            ->where('commission_state', RepairOrderItem::COMISION_DEVENGADA)
+            ->whereNotNull('commission_mechanic_id')
+            ->where('commission_accrued_at', '>=', $inicio)
+            ->where('commission_accrued_at', '<', $fin)
+            ->with([
+                'repairOrder:id,folio,mechanic_id,entry_date,delivery_date',
+                'service:id,name',
+            ])
+            ->get(['id', 'repair_order_id', 'service_id', 'description', 'commission_mechanic_id', 'subtotal', 'commission_accrued_amount', 'commission_accrued_at']);
+
+        return ['ordenes' => $ordenes, 'conceptos' => $conceptos, 'devengadas' => $devengadas];
     }
 
     /** Filas de comisión de un mecánico. Única fórmula de importe para todas las vistas. */
@@ -218,7 +231,22 @@ final class ComisionesPeriodoAction
             ])
             ->values();
 
-        return $historicas->concat($fijas)
+        $devengadas = ($datos['devengadas'] ?? collect())
+            ->filter(fn (RepairOrderItem $c) => (int) $c->commission_mechanic_id === $id)
+            ->map(fn (RepairOrderItem $c) => [
+                'fecha' => self::fecha($c->commission_accrued_at),
+                'orden_id' => (int) $c->repair_order_id,
+                'folio' => self::folio($c->repairOrder),
+                'concepto' => $c->service?->name ?? ($c->description ?: 'Mano de obra'),
+                'modelo' => self::MODELO_FIJA,
+                'base' => round((float) $c->subtotal, 2),
+                'tasa' => null,
+                'importe' => round((float) $c->commission_accrued_amount, 2),
+                'dias' => self::dias($c->repairOrder),
+            ])
+            ->values();
+
+        return $historicas->concat($fijas)->concat($devengadas)
             ->sortBy([['fecha', 'asc'], ['folio', 'asc']])
             ->values();
     }

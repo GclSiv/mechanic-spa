@@ -41,12 +41,14 @@ class Setting extends Model
         'warranty_parts_enabled',
         'warranty_parts_days',
         'warranty_notes',
+        'generar_comisiones',
     ];
 
     protected $casts = [
         'iva' => 'decimal:2',
         'warranty_service_enabled' => 'boolean',
         'warranty_parts_enabled'   => 'boolean',
+        'generar_comisiones'       => 'boolean',
     ];
 
     /**

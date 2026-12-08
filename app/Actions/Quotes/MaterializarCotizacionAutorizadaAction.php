@@ -27,6 +27,7 @@ class MaterializarCotizacionAutorizadaAction
     public function ejecutar(Quote $quote, RepairOrder $orden): int
     {
         $creados = 0;
+        $politicaActiva = (bool) \App\Models\Setting::current()->generar_comisiones;
 
         // Orden estable por id: los bloqueos se toman siempre en el mismo orden.
         $lineas = $quote->items()->whereNull('order_item_id')->orderBy('id')->lockForUpdate()->get();
@@ -50,8 +51,17 @@ class MaterializarCotizacionAutorizadaAction
                     'unit_price' => $linea->unit_price,
                     'subtotal' => $linea->subtotal,
                     'mechanic_id' => null,
+                    'execution_status' => RepairOrderItem::EJECUCION_PENDIENTE,
                     'commission_model' => RepairOrderItem::MODELO_FIXED,
-                    'commission_amount_snapshot' => 0,
+                    // COT-03FGH-QA02: configuración aplicable fijada al autorizar. Un cambio global posterior no la altera.
+                    'commission_policy_enabled' => $politicaActiva,
+                    'commission_eligible' => null,
+                    'commission_state' => ($linea->type === 'labor' && $politicaActiva)
+                        ? RepairOrderItem::COMISION_PENDIENTE
+                        : RepairOrderItem::COMISION_NO_APLICABLE,
+                    'commission_amount_snapshot' => ($linea->type === 'labor' && $linea->service)
+                        ? round((float) $linea->service->commission_amount, 2)
+                        : 0,
                 ])->save();
 
                 $creados++;

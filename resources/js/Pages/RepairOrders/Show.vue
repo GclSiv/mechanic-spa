@@ -3,6 +3,7 @@ import FollowUpLogger from '@/Components/FollowUpLogger.vue';
 import BitacoraNotas from '@/Components/Historial/BitacoraNotas.vue';
 import DiagnosticoPanel from '@/Components/Mecanico/DiagnosticoPanel.vue';
 import SolicitudesRefaccion from '@/Components/Mecanico/SolicitudesRefaccion.vue';
+import ConceptoTrabajoAcciones from '@/Components/Trabajo/ConceptoTrabajoAcciones.vue';
 import PaymentPanel from '@/Components/PaymentPanel.vue';
 import QuotesPanel from '@/Components/QuotesPanel.vue';
 import ProximoServicioForm from '@/Components/Ordenes/ProximoServicioForm.vue';
@@ -467,6 +468,7 @@ function removeItem(itemId) {
                                         class="ds-focus rounded-md px-2 py-1 text-ds-caption font-semibold text-ink-muted transition hover:text-red-600">
                                         {{ $t('expediente.trabQuitar') }}
                                     </button>
+                                    <ConceptoTrabajoAcciones :orden-id="orden.id" :item="item" :is-admin="isAdmin" class="w-full" />
                                 </li>
                             </ul>
                             <p v-else class="py-8 text-center text-ds-body text-ink-muted">

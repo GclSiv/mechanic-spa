@@ -171,6 +171,9 @@ class RepairOrderController extends Controller
             $item->makeHidden('billed_quote_id');
         });
 
+        // COT-03G: estado operativo y acciones permitidas, calculados en backend (sin precios para el mecánico).
+        app(\App\Actions\RepairOrders\ResumenTrabajoAction::class)->aplicar($order, $isAdmin);
+
         if (! $isAdmin) {
             $this->ocultarFinanzasParaMecanico($order);
         }

@@ -31,12 +31,33 @@ class RepairOrderItem extends Model
     public const MODELO_LEGACY = 'legacy';
     public const MODELO_FIXED  = 'fixed';
 
-    protected $hidden = ['commission_model', 'commission_amount_snapshot'];
+    // COT-03G: estado de ejecución. NULL = histórico sin registro de ejecución (no reclasificado).
+    public const EJECUCION_PENDIENTE = "pendiente";
+    public const EJECUCION_EN_CURSO  = "en_ejecucion";
+    public const EJECUCION_TERMINADO = "terminado";
+
+    // COT-03FGH-QA02: estado de comisión por concepto. NULL = histórico (no reclasificado).
+    public const COMISION_PENDIENTE  = "pendiente";
+    public const COMISION_DEVENGADA  = "devengada";
+    public const COMISION_NO_APLICABLE = "no_aplicable";
+
+    protected $hidden = [
+        'commission_model', 'commission_amount_snapshot', 'commission_eligible', 'commission_policy_enabled',
+        'commission_state', 'commission_rule', 'commission_accrued_amount', 'commission_accrued_at',
+        'commission_mechanic_id', 'commission_validated_at', 'commission_validated_by',
+    ];
 
     // Cantidad con dos decimales como texto exacto ("1.50"): evita errores de punto flotante.
     // Refacciones: enteras (validado en addItem). Mano de obra: fraccionaria (p. ej. 1.50 h).
     protected $casts = [
         'quantity' => 'decimal:2',
+        'execution_started_at' => 'datetime',
+        'execution_finished_at' => 'datetime',
+        'commission_accrued_at' => 'datetime',
+        'commission_validated_at' => 'datetime',
+        'commission_accrued_amount' => 'decimal:2',
+        'commission_eligible' => 'boolean',
+        'commission_policy_enabled' => 'boolean',
         'commission_amount_snapshot' => 'decimal:2',
     ];
 
@@ -60,5 +81,23 @@ class RepairOrderItem extends Model
     public function repairOrder(): BelongsTo
     {
         return $this->belongsTo(RepairOrder::class);
+    }
+
+    // COT-03G: usuario que inició la ejecución (auditoría).
+    public function startedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, "execution_started_by");
+    }
+
+    // COT-03G: usuario que terminó la ejecución (auditoría).
+    public function finishedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, "execution_finished_by");
+    }
+
+    // COT-03FGH-QA02: mecánico beneficiario fijado al devengar (no cambia si se reasigna la orden).
+    public function commissionMechanic(): BelongsTo
+    {
+        return $this->belongsTo(Mechanic::class, "commission_mechanic_id");
     }
 }

@@ -24,6 +24,7 @@ class SettingController extends Controller
     {
         return Inertia::render('Settings/Edit', [
             'settings' => Setting::current(),
+            'puede_configurar_comisiones' => auth()->user()->isOwner(),
         ]);
     }
 

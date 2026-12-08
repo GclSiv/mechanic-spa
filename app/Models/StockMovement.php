@@ -17,6 +17,7 @@ class StockMovement extends Model
     public const TIPO_AJUSTE   = 'ajuste';
     public const TIPO_CONSUMO  = 'consumo_orden';
     public const TIPO_REVERSA  = 'reversa_orden';
+    public const TIPO_DEVOLUCION = 'devolucion_orden';
 
     /** Tipos que puede registrar un admin/owner desde el Kardex. */
     public const TIPOS_MANUALES = [self::TIPO_ENTRADA, self::TIPO_SALIDA, self::TIPO_AJUSTE];
