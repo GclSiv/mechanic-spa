@@ -310,6 +310,13 @@ class RepairOrderController extends Controller
             ]);
         }
 
+        // COT-03E-R4: vínculo con borrador, enviada, rechazada o reemplazada. El vínculo impide dejar referencias huérfanas.
+        if ($item->quote_item_id !== null || \App\Models\QuoteItem::where("order_item_id", $item->id)->exists()) {
+            throw ValidationException::withMessages([
+                'item' => 'Este concepto está vinculado a una cotización y no puede eliminarse desde la orden.',
+            ]);
+        }
+
         try {
             DB::transaction(function () use ($item, $order, $estado, $stock) {
                 // Devolver stock si era una refacción vinculada

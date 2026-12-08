@@ -270,18 +270,62 @@ class HashAutorizacionCot03ETest extends TestCase
         $this->assertSame($hash, $aprobada->client_acceptance_hash);
     }
 
+    /** Evidencia persistida como escalares normalizados (las fechas como instante ISO, nunca instancias Carbon). */
+    private function evidencia(Quote $quote): array
+    {
+        $fresca = $quote->fresh();
+
+        return [
+            'status' => $fresca->status,
+            'approval_method' => $fresca->approval_method,
+            'approved_by_name' => $fresca->approved_by_name,
+            'client_accepted_name' => $fresca->client_accepted_name,
+            'client_accepted_at' => $fresca->client_accepted_at?->toIso8601String(),
+            'client_accepted_ip' => $fresca->client_accepted_ip,
+            'client_accepted_agent' => $fresca->client_accepted_agent,
+            'client_acceptance_hash' => $fresca->client_acceptance_hash,
+        ];
+    }
+
+    /**
+     * COT-HASH-04: el reintento posterior no altera la evidencia. Se usa un instante fijo y un avance
+     * de reloj real para que una segunda aceptación tendría otra fecha si llegara a escribir.
+     */
     public function test_reintento_de_autorizacion_no_modifica_la_evidencia(): void
     {
-        $orden = $this->orden();
-        $q = $this->borrador($orden);
-        $this->agregar($q, ['description' => 'Frenos', 'unit_price' => 600]);
-        $enviada = $this->enviar($q);
-        $hash = $enviada->snapshotHash();
-        $this->portal($orden, $enviada, $hash)->assertSessionHasNoErrors();
-        $evidenciaAntes = $enviada->fresh()->only(['client_accepted_name', 'client_accepted_at', 'client_acceptance_hash']);
+        // Instante fijo: 10:00 hora de Ciudad de México = 16:00 UTC. El reloj de prueba se fija en UTC.
+        $instante = Carbon::parse('2026-12-07 10:00:00', 'America/Mexico_City')->utc();
+        Carbon::setTestNow($instante);
 
-        $this->portal($orden, $enviada, $hash)->assertSessionHasErrors('quote');
+        try {
+            $orden = $this->orden();
+            $q = $this->borrador($orden);
+            $this->agregar($q, ['description' => 'Frenos', 'unit_price' => 600]);
+            $enviada = $this->enviar($q);
+            $hash = $enviada->snapshotHash();
 
-        $this->assertSame($evidenciaAntes, $enviada->fresh()->only(['client_accepted_name', 'client_accepted_at', 'client_acceptance_hash']));
+            $this->portal($orden, $enviada, $hash)->assertSessionHasNoErrors();
+
+            $evidenciaAntes = $this->evidencia($enviada);
+            // Instrumentación: valor crudo persistido, valor hidratado y marcas de tiempo.
+            $crudo = \Illuminate\Support\Facades\DB::table('quotes')->where('id', $enviada->id)->value('client_accepted_at');
+            $hidratado = Quote::find($enviada->id)->client_accepted_at;
+            $this->assertSame('2026-12-07 16:00:00', (string) $crudo, 'La base guarda el instante en UTC.');
+            $this->assertSame($instante->getTimestamp(), $hidratado->getTimestamp(), 'El instante hidratado es el instante del reloj.');
+            $this->assertSame($instante->getTimestamp(), Carbon::parse($evidenciaAntes['client_accepted_at'])->getTimestamp());
+            $this->assertSame('2026-12-07T10:00:00-06:00', Carbon::parse($evidenciaAntes['client_accepted_at'])->setTimezone('America/Mexico_City')->toIso8601String());
+
+            $conceptosAntes = RepairOrderItem::where('repair_order_id', $orden->id)->count();
+
+            Carbon::setTestNow($instante->copy()->addHours(3));
+            $this->portal($orden, $enviada, $hash)->assertSessionHasErrors('quote');
+
+            $this->assertSame($evidenciaAntes, $this->evidencia($enviada), 'La evidencia original no cambia.');
+            $this->assertSame($evidenciaAntes['client_accepted_name'], $this->evidencia($enviada)['client_accepted_name']);
+            $this->assertSame($hash, $enviada->fresh()->client_acceptance_hash, 'El hash autorizado no cambia.');
+            $this->assertSame($conceptosAntes, RepairOrderItem::where('repair_order_id', $orden->id)->count(), 'No hay conceptos duplicados.');
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

@@ -303,37 +303,86 @@ class Quote extends Model
      */
     public function snapshotHashV2(): string
     {
-        $this->loadMissing('items');
+        // La huella se calcula sobre lo persistido, no sobre cambios en memoria pendientes de guardar.
+        if (! $this->exists) {
+            throw new \LogicException('La huella V2 solo se calcula sobre una cotización persistida.');
+        }
+
+        $cabecera = DB::table('quotes')->where('id', $this->id)->first();
+        $lineas = DB::table('quote_items')->where('quote_id', $this->id)->orderBy('id')->get();
+
+        $fecha = $cabecera->valid_until === null ? null : substr((string) $cabecera->valid_until, 0, 10);
 
         $payload = [
             'esquema'        => 'cotizacion-huella-v2',
-            'folio'          => (string) $this->folio,
-            'version'        => (int) $this->version,
-            'tax_rate'       => self::importeCanonico($this->tax_rate),
-            'parts_subtotal' => self::importeCanonico($this->parts_subtotal),
-            'labor_subtotal' => self::importeCanonico($this->labor_subtotal),
-            'subtotal'       => self::importeCanonico($this->subtotal),
-            'tax'            => self::importeCanonico($this->tax),
-            'total'          => self::importeCanonico($this->total),
-            'valid_until'    => optional($this->valid_until)->toDateString(),
-            'items'          => $this->items->sortBy('id')->values()->map(fn ($i) => [
+            'folio'          => (string) $cabecera->folio,
+            'version'        => (int) $cabecera->version,
+            'tax_rate'       => self::decimalCanonico($cabecera->tax_rate),
+            'parts_subtotal' => self::decimalCanonico($cabecera->parts_subtotal),
+            'labor_subtotal' => self::decimalCanonico($cabecera->labor_subtotal),
+            'subtotal'       => self::decimalCanonico($cabecera->subtotal),
+            'tax'            => self::decimalCanonico($cabecera->tax),
+            'total'          => self::decimalCanonico($cabecera->total),
+            'valid_until'    => $fecha,
+            'items'          => $lineas->map(fn ($i) => [
                 'type'        => (string) $i->type,
                 'part_id'     => $i->part_id === null ? null : (int) $i->part_id,
                 'service_id'  => $i->service_id === null ? null : (int) $i->service_id,
                 'description' => (string) $i->description,
-                'quantity'    => self::importeCanonico($i->quantity),
-                'unit_price'  => self::importeCanonico($i->unit_price),
-                'subtotal'    => self::importeCanonico($i->subtotal),
-            ])->all(),
+                'quantity'    => self::decimalCanonico($i->quantity),
+                'unit_price'  => self::decimalCanonico($i->unit_price),
+                'subtotal'    => self::decimalCanonico($i->subtotal),
+            ])->values()->all(),
         ];
 
         return hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
 
-    /** Representación canónica de un importe: dos decimales fijos. */
-    private static function importeCanonico(mixed $valor): string
+
+    /**
+     * Representación canónica de un valor decimal con escala fija (por defecto 2). Equivalentes
+     * económicos producen la misma cadena: "1000", "1000.0", "1000.00" y 1000.0 → "1000.00".
+     * Un valor con más precisión que la del esquema se rechaza (no se redondea en silencio).
+     */
+    public static function decimalCanonico(mixed $valor, int $escala = 2): string
     {
-        return number_format(round((float) $valor, 2), 2, '.', '');
+        $texto = match (true) {
+            is_int($valor) => (string) $valor,
+            is_string($valor) => trim($valor),
+            is_float($valor) => self::textoFloat($valor),
+            default => throw new \InvalidArgumentException('Valor decimal no soportado en la huella.'),
+        };
+
+        if (! preg_match('/^([+-]?)(\d+)(?:\.(\d+))?$/', $texto, $m)) {
+            throw new \InvalidArgumentException('Decimal no válido en la huella.');
+        }
+
+        $negativo = $m[1] === '-';
+        $fraccion = $m[3] ?? '';
+
+        if (strlen($fraccion) > $escala) {
+            if (rtrim(substr($fraccion, $escala), '0') !== '') {
+                throw new \InvalidArgumentException('Precisión superior a la del esquema en la huella.');
+            }
+            $fraccion = substr($fraccion, 0, $escala);
+        }
+
+        $entero = ltrim($m[2], '0');
+        $entero = $entero === '' ? '0' : $entero;
+        $fraccion = str_pad($fraccion, $escala, '0');
+        $resultado = $escala > 0 ? $entero.'.'.$fraccion : $entero;
+
+        $cero = rtrim(str_replace('.', '', $resultado), '0') === '';
+
+        return $negativo && ! $cero ? '-'.$resultado : $resultado;
+    }
+
+    /** Texto exacto de un float sin notación científica. */
+    private static function textoFloat(float $valor): string
+    {
+        $texto = (string) $valor;
+
+        return stripos($texto, 'e') === false ? $texto : sprintf('%.15F', $valor);
     }
 
     /** Algoritmo histórico V1. Sin cambios: las cotizaciones emitidas con V1 conservan su evidencia. */
@@ -374,7 +423,7 @@ class Quote extends Model
 
             $this->update([
                 'client_accepted_name'   => $name,
-                'client_accepted_at'     => now(),
+                'client_accepted_at'     => now()->utc(),
                 'client_accepted_ip'     => $ip,
                 'client_accepted_agent'  => $agent,
                 'client_acceptance_hash' => $hash,

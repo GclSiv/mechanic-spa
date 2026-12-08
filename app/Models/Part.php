@@ -38,4 +38,16 @@ class Part extends Model
     {
         return $this->hasMany(StockMovement::class)->orderByDesc('id');
     }
+    protected static function booted(): void
+    {
+        // COT-03E-R3: una refacción referenciada por cotizaciones no se elimina físicamente (huella V2).
+        static::deleting(function (Part $parte) {
+            if (\App\Models\QuoteItem::where("part_id", $parte->id)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "part" => "Esta refacción aparece en cotizaciones. No puede eliminarse; su historial se conserva.",
+                ]);
+            }
+        });
+    }
+
 }

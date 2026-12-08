@@ -29,4 +29,15 @@ class Service extends Model
     {
         return $this->hasMany(RepairOrderItem::class);
     }
+    protected static function booted(): void
+    {
+        // COT-03E-R3: una servicio referenciado por cotizaciones no se elimina físicamente (huella V2).
+        static::deleting(function (Service $parte) {
+            if (\App\Models\QuoteItem::where("service_id", $parte->id)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "service" => "Este servicio aparece en cotizaciones. No puede eliminarse; desactívalo para dejar de ofrecerlo; su historial se conserva.",
+                ]);
+            }
+        });
+    }
 }
