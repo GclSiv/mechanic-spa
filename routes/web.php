@@ -451,6 +451,8 @@ Route::middleware(['auth', 'own.order'])
         Route::post('/diagnosticos', [\App\Http\Controllers\DiagnosticReportController::class, 'store'])->name('diagnosticos.store');
         Route::patch('/diagnosticos/{reporte}', [\App\Http\Controllers\DiagnosticReportController::class, 'update'])->name('diagnosticos.update');
         Route::patch('/diagnosticos/{reporte}/finalizar', [\App\Http\Controllers\DiagnosticReportController::class, 'finalizar'])->name('diagnosticos.finalizar');
+        Route::post('/diagnosticos/{reporte}/fotos', [\App\Http\Controllers\DiagnosticReportController::class, 'storeFoto'])->name('diagnosticos.fotos.store');
+        Route::get('/diagnosticos/{reporte}/fotos/{foto}', [\App\Http\Controllers\DiagnosticReportController::class, 'verFoto'])->name('diagnosticos.fotos.show');
         // COT-03G: ejecución de conceptos autorizados (admin y mecánico asignado).
         Route::post('/items/{item}/ejecucion/iniciar', [\App\Http\Controllers\EjecucionConceptoController::class, 'iniciar'])->name('items.ejecucion.iniciar');
         Route::post('/items/{item}/ejecucion/terminar', [\App\Http\Controllers\EjecucionConceptoController::class, 'terminar'])->name('items.ejecucion.terminar');

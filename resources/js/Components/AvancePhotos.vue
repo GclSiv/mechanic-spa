@@ -22,6 +22,7 @@ const puedeSubir = computed(() => ESTADOS_CON_FOTOS.includes(props.orden?.status
 
 const inputRef = ref(null);
 const archivoError = ref('');
+const archivoNombre = ref('');
 const form = useForm({ photo: null, note: '' });
 
 const urlFoto = (f) => route('repair-orders.avance.photo', [props.orden.id, f.id]);
@@ -32,6 +33,7 @@ function alElegir(e) {
     form.clearErrors('photo');
     const archivo = e.target.files?.[0] ?? null;
     form.photo = null;
+    archivoNombre.value = '';
     if (!archivo) return;
     if (!TIPOS.includes(archivo.type)) {
         archivoError.value = t('expediente.evidencia.errorTipo');
@@ -44,6 +46,7 @@ function alElegir(e) {
         return;
     }
     form.photo = archivo;
+    archivoNombre.value = archivo.name;
 }
 
 function enviar() {
@@ -53,6 +56,7 @@ function enviar() {
         preserveScroll: true,
         onSuccess: () => {
             form.reset();
+            archivoNombre.value = '';
             if (inputRef.value) inputRef.value.value = '';
         },
     });
@@ -86,18 +90,26 @@ function borrarConfirmado() {
 
         <form v-if="puedeSubir" class="mb-6 grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-start" @submit.prevent="enviar">
             <div>
-                <label for="avance-foto" class="mb-1 block text-ds-caption font-semibold text-ink">{{ $t('expediente.evidencia.archivo') }}</label>
+                <p class="mb-1 block text-ds-caption font-semibold text-ink">{{ $t('expediente.evidencia.archivo') }}</p>
+                <button
+                    type="button"
+                    aria-describedby="avance-foto-ayuda avance-foto-estado"
+                    :aria-invalid="Boolean(archivoError || form.errors.photo)"
+                    class="ds-focus h-control rounded-lg border border-line-strong px-4 font-semibold text-navy"
+                    @click="inputRef.click()"
+                >{{ $t('expediente.evidencia.elegir') }}</button>
                 <input
                     id="avance-foto"
                     ref="inputRef"
                     type="file"
                     accept="image/jpeg,image/png,image/gif,image/bmp,image/webp"
-                    aria-describedby="avance-foto-ayuda"
-                    :aria-invalid="Boolean(archivoError || form.errors.photo)"
-                    class="ds-focus block w-full text-ds-body text-ink file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:font-semibold file:text-ink"
+                    class="hidden"
+                    tabindex="-1"
+                    aria-hidden="true"
                     @change="alElegir"
                 />
-                <p id="avance-foto-ayuda" class="mt-1 text-ds-caption text-ink-muted">{{ $t('expediente.evidencia.archivoAyuda') }}</p>
+                <p id="avance-foto-ayuda" class="mt-1 text-ds-caption text-ink-muted">{{ $t('expediente.evidencia.archivoAyuda') }} {{ $t('expediente.evidencia.pasoSubir') }}</p>
+                <p id="avance-foto-estado" class="mt-1 text-ds-caption text-ink-secondary">{{ archivoNombre ? $t('expediente.evidencia.archivoElegido', { nombre: archivoNombre }) : $t('expediente.evidencia.sinArchivo') }}</p>
                 <p v-if="archivoError || form.errors.photo" role="alert" class="mt-1 text-ds-caption text-danger-text">{{ archivoError || form.errors.photo }}</p>
             </div>
 
@@ -136,6 +148,7 @@ function borrarConfirmado() {
                 </a>
                 <div class="flex flex-1 flex-col gap-2 p-3">
                     <p class="text-ds-caption text-ink-muted tabular-nums">{{ fechaFoto(f) }}</p>
+                    <a :href="urlFoto(f)" target="_blank" rel="noopener" class="ds-focus self-start text-ds-control font-semibold text-navy underline-offset-2 hover:underline">{{ $t('expediente.evidencia.verFoto') }}<span class="sr-only"> ({{ $t('expediente.evidencia.nuevaPestana') }})</span></a>
                     <p v-if="f.note" class="break-words text-ds-body text-ink">{{ f.note }}</p>
                     <button
                         v-if="puedeBorrar"

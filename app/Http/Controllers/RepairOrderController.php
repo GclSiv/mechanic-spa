@@ -229,7 +229,7 @@ class RepairOrderController extends Controller
             // MEC-02B: diagnósticos y solicitudes de la orden. Sin precios ni datos financieros.
             // El historial de revisiones y las notas internas solo se envían a administración.
             'diagnosticos' => $order->diagnosticReports()
-                ->with(['mechanic:id,name'] + ($isAdmin ? ['revisiones.usuario:id,name'] : []))
+                ->with(array_merge(['mechanic:id,name', 'fotos.usuario:id,name'], $isAdmin ? ['revisiones.usuario:id,name'] : []))
                 ->get()
                 ->map(fn (\App\Models\DiagnosticReport $d) => array_merge([
                     'id' => $d->id,
@@ -241,13 +241,23 @@ class RepairOrderController extends Controller
                         && (int) $d->mechanic_id === (int) (auth()->user()->mechanic?->id ?? 0) && ! $order->estaCerrada(),
                     'creado' => optional($d->created_at)->format('d/m/Y H:i'),
                     'finalizado' => optional($d->finalizado_at)->format('d/m/Y H:i'),
+                    'plazo' => ['cantidad' => $d->plazo_cantidad, 'unidad' => $d->plazo_unidad],
+                    'tiempo_historico_minutos' => $d->tiempo_estimado_minutos,
+                    'puede_subir_fotos' => $d->estado === \App\Models\DiagnosticReport::BORRADOR && $d->mechanic_id === (auth()->user()->mechanic?->id ?? null) && ! $isAdmin && ! $order->estaCerrada(),
+                    'fotos' => $d->fotos->map(fn (\App\Models\DiagnosticReportPhoto $f) => [
+                        'id' => $f->id,
+                        'nombre' => $f->nombre_original,
+                        'subida_por' => $f->usuario?->name,
+                        'creada' => optional($f->created_at)->format('d/m/Y H:i'),
+                        'url' => route('repair-orders.diagnosticos.fotos.show', [$order->id, $d->id, $f->id]),
+                    ])->values(),
                 ], $isAdmin ? ['revisiones' => $d->revisiones->map(fn ($r) => [
                         'accion' => $r->accion,
                         'usuario' => $r->usuario?->name,
                         'fecha' => optional($r->created_at)->format('d/m/Y H:i'),
                     ])->values()] : []))->values(),
             'solicitudes_refaccion' => $order->partsRequests()
-                ->with(['part:id,name', 'solicitante:id,name'] + ($isAdmin ? ['revisor:id,name'] : []))
+                ->with(array_merge(['part:id,name', 'solicitante:id,name'], $isAdmin ? ['revisor:id,name'] : []))
                 ->get()
                 ->map(fn (\App\Models\PartsRequest $s) => array_merge([
                     'id' => $s->id,

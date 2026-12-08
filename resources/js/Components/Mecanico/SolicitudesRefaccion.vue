@@ -35,10 +35,23 @@ const form = useForm({
     observaciones: '',
 });
 
+// Aviso persistente junto al formulario: éxito solo si el servidor confirma; error si falla.
+const aviso = reactive({ tipo: '', texto: '' });
+
 function enviar() {
+    aviso.tipo = '';
+    aviso.texto = '';
     form.post(route('repair-orders.solicitudes.store', props.ordenId), {
         preserveScroll: true,
-        onSuccess: () => form.reset(),
+        onSuccess: () => {
+            form.reset();
+            aviso.tipo = 'success';
+            aviso.texto = t('mecanicoUi.sol.enviadoOk');
+        },
+        onError: () => {
+            aviso.tipo = 'error';
+            aviso.texto = t('mecanicoUi.sol.errorEnvio');
+        },
     });
 }
 
@@ -132,6 +145,8 @@ function guardarRevision(solicitud) {
                 <button type="submit" :disabled="form.processing" class="ds-focus h-control rounded-lg bg-navy px-4 font-semibold text-white disabled:opacity-50">{{ t('mecanicoUi.sol.enviar') }}</button>
             </div>
         </form>
+
+        <p v-if="aviso.texto" :role="aviso.tipo === 'error' ? 'alert' : 'status'" aria-live="polite" :class="aviso.tipo === 'error' ? 'rounded-lg border border-danger bg-danger-soft px-4 py-3 text-ds-body text-danger-text' : 'rounded-lg border border-success bg-success-soft px-4 py-3 text-ds-body text-success-text'">{{ aviso.texto }}</p>
 
         <ul class="space-y-3">
             <li v-for="s in solicitudes" :key="s.id" class="rounded-lg border border-line p-3 text-ds-body">
