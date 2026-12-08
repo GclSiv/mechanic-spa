@@ -29,8 +29,22 @@ class Quote extends Model
 
     public const METHODS = ['presencial', 'telefono', 'whatsapp'];
 
+    /** Versiones de la huella de autorización (COT-03E-R2). V1 histórica; V2 para cotizaciones nuevas. */
+    public const HASH_V1 = 1;
+    public const HASH_V2 = 2;
+
+    /** La versión de huella solo puede cambiar mientras la cotización es un borrador. */
+    protected static function booted(): void
+    {
+        static::updating(function (Quote $quote) {
+            if ($quote->isDirty('hash_version') && $quote->getOriginal('status') !== self::BORRADOR) {
+                throw new \LogicException('La versión de huella no puede cambiar después del borrador.');
+            }
+        });
+    }
+
     protected $fillable = [
-        'repair_order_id', 'version', 'kind', 'folio', 'status', 'tax_rate',
+        'repair_order_id', 'version', 'kind', 'folio', 'hash_version', 'status', 'tax_rate',
         'parts_subtotal', 'labor_subtotal', 'subtotal', 'tax', 'total',
         'valid_until', 'notes', 'sent_at', 'approved_at', 'approval_method',
         'approved_by_name', 'rejected_at', 'rejection_reason',
@@ -95,6 +109,8 @@ class Quote extends Model
                 throw ValidationException::withMessages(['status' => 'Solo se puede solicitar autorización de un borrador.']);
             }
 
+            $actual->verificarEnviable();
+
             $abierta = static::where('repair_order_id', $actual->repair_order_id)
                 ->where('kind', $actual->kind)
                 ->where('status', self::ENVIADA)
@@ -136,6 +152,8 @@ class Quote extends Model
 
             $actual = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
             $this->verificarAutorizable($actual, $orden, $publico);
+            $actual->verificarMaterializable();
+            app(\App\Actions\Quotes\MaterializarCotizacionAutorizadaAction::class)->ejecutar($actual, $orden);
 
             // A2: un concepto solo puede quedar autorizado en una cotización
             $ids = $actual->items()->whereNotNull('order_item_id')->pluck('order_item_id');
@@ -193,10 +211,133 @@ class Quote extends Model
     }
 
     /**
+     * COT-03C: una cotización vacía no puede enviarse.
+     */
+    public function verificarEnviable(): void
+    {
+        if ($this->items()->count() === 0) {
+            throw ValidationException::withMessages(['items' => 'La cotización no tiene conceptos. Agrega al menos uno antes de enviarla.']);
+        }
+
+        $this->verificarMaterializable();
+    }
+
+    /**
+     * COT-03C: las líneas nuevas (sin order_item_id) aún no se materializan al autorizar.
+     * Desde COT-03E las líneas nuevas se materializan al autorizar (MaterializarCotizacionAutorizadaAction).
+     */
+    public function verificarMaterializable(): void
+    {
+        $this->verificarVinculos();
+    }
+
+    /**
+     * COT-03C-QA01: una línea vinculada a un concepto de la orden debe pertenecer a esta orden,
+     * no estar facturada en otra cotización y coincidir con el concepto en tipo, refacción, cantidad y precio.
+     */
+    public function verificarVinculos(): void
+    {
+        foreach ($this->items()->whereNotNull('order_item_id')->get() as $linea) {
+            $concepto = \App\Models\RepairOrderItem::query()->whereKey($linea->order_item_id)->first();
+
+            if ($concepto === null || (int) $concepto->repair_order_id !== (int) $this->repair_order_id) {
+                throw ValidationException::withMessages(['items' => 'Un concepto vinculado no pertenece a esta orden.']);
+            }
+
+            if ($concepto->billed_quote_id !== null && (int) $concepto->billed_quote_id !== (int) $this->id) {
+                throw ValidationException::withMessages(['items' => 'Un concepto vinculado ya fue facturado en otra cotización.']);
+            }
+
+            $coincide = $concepto->type === $linea->type
+                && (string) ($concepto->part_id ?? '') === (string) ($linea->part_id ?? '')
+                && self::mismoDecimal($concepto->getRawOriginal('quantity'), $linea->getRawOriginal('quantity'))
+                && self::mismoDecimal($concepto->getRawOriginal('unit_price'), $linea->getRawOriginal('unit_price'))
+                && self::mismoDecimal($concepto->getRawOriginal('subtotal'), $linea->getRawOriginal('subtotal'));
+
+            if (! $coincide) {
+                throw ValidationException::withMessages(['items' => 'Un concepto vinculado no coincide con el concepto de la orden. Corrige el concepto de la orden antes de enviar o autorizar.']);
+            }
+        }
+    }
+
+    /**
+     * COT-03C-R4: comparación decimal exacta, sin float. Equivalentes: 1500.00 y 1500.0000; 33.33 y 33.3300.
+     */
+    public static function mismoDecimal(mixed $a, mixed $b): bool
+    {
+        return self::normalizarDecimal((string) $a) === self::normalizarDecimal((string) $b);
+    }
+
+    private static function normalizarDecimal(string $valor): string
+    {
+        $valor = trim($valor);
+        $negativo = str_starts_with($valor, '-');
+        [$entero, $fraccion] = array_pad(explode('.', ltrim($valor, '+-'), 2), 2, '');
+        $entero = ltrim($entero, '0');
+        $fraccion = rtrim($fraccion, '0');
+
+        if ($entero === '' && $fraccion === '') {
+            return '0';
+        }
+
+        return ($negativo ? '-' : '') . ($entero === '' ? '0' : $entero) . ($fraccion !== '' ? '.' . $fraccion : '');
+    }
+
+    /**
      * Huella del contenido de la cotización. Si el precio o un concepto cambia,
      * la huella cambia y la aceptación anterior deja de coincidir.
      */
+    /**
+     * Huella vigente para la cotización: V2 para las nuevas, V1 para las históricas.
+     * Cada cotización conserva la versión con la que se emitió su huella.
+     */
     public function snapshotHash(): string
+    {
+        return (int) $this->hash_version === self::HASH_V2 ? $this->snapshotHashV2() : $this->snapshotHashV1();
+    }
+
+    /**
+     * V2 (COT-03E-R2): añade part_id y service_id por concepto. Excluye las referencias internas de
+     * materialización (order_item_id, quote_item_id, billed_quote_id). Los importes se representan
+     * con dos decimales fijos, igual en SQLite y MySQL. La comparación es sobre la cadena hash, no sobre floats.
+     */
+    public function snapshotHashV2(): string
+    {
+        $this->loadMissing('items');
+
+        $payload = [
+            'esquema'        => 'cotizacion-huella-v2',
+            'folio'          => (string) $this->folio,
+            'version'        => (int) $this->version,
+            'tax_rate'       => self::importeCanonico($this->tax_rate),
+            'parts_subtotal' => self::importeCanonico($this->parts_subtotal),
+            'labor_subtotal' => self::importeCanonico($this->labor_subtotal),
+            'subtotal'       => self::importeCanonico($this->subtotal),
+            'tax'            => self::importeCanonico($this->tax),
+            'total'          => self::importeCanonico($this->total),
+            'valid_until'    => optional($this->valid_until)->toDateString(),
+            'items'          => $this->items->sortBy('id')->values()->map(fn ($i) => [
+                'type'        => (string) $i->type,
+                'part_id'     => $i->part_id === null ? null : (int) $i->part_id,
+                'service_id'  => $i->service_id === null ? null : (int) $i->service_id,
+                'description' => (string) $i->description,
+                'quantity'    => self::importeCanonico($i->quantity),
+                'unit_price'  => self::importeCanonico($i->unit_price),
+                'subtotal'    => self::importeCanonico($i->subtotal),
+            ])->all(),
+        ];
+
+        return hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    /** Representación canónica de un importe: dos decimales fijos. */
+    private static function importeCanonico(mixed $valor): string
+    {
+        return number_format(round((float) $valor, 2), 2, '.', '');
+    }
+
+    /** Algoritmo histórico V1. Sin cambios: las cotizaciones emitidas con V1 conservan su evidencia. */
+    public function snapshotHashV1(): string
     {
         $this->loadMissing('items');
 

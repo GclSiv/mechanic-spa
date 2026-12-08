@@ -22,9 +22,9 @@ class CreateQuoteAction
 
     public function __construct(private CalculateOrderTotalsAction $calculator) {}
 
-    public function execute(RepairOrder $order, ?string $notes = null, string $kind = Quote::KIND_PRINCIPAL): Quote
+    public function execute(RepairOrder $order, ?string $notes = null, string $kind = Quote::KIND_PRINCIPAL, bool $borradorVacio = false): Quote
     {
-        return DB::transaction(function () use ($order, $notes, $kind) {
+        return DB::transaction(function () use ($order, $notes, $kind, $borradorVacio) {
             // Mismo bloqueo que Quote::approve(): la creación no compite con una aprobación ni con un pago
             $order->bloquearParaCambioFinanciero();
             $order->load('items');
@@ -78,11 +78,14 @@ class CreateQuoteAction
             }
 
             // Adicional: solo conceptos que aún no se han aprobado en otra cotización
-            $items = $kind === Quote::KIND_ADICIONAL
-                ? $order->items->whereNull('billed_quote_id')->values()
-                : $order->items;
+            // COT-03C: un borrador del editor nace vacío; sus líneas las captura el administrador.
+            $items = $borradorVacio
+                ? collect()
+                : ($kind === Quote::KIND_ADICIONAL
+                    ? $order->items->whereNull('billed_quote_id')->values()
+                    : $order->items);
 
-            if ($items->isEmpty()) {
+            if ($items->isEmpty() && ! $borradorVacio) {
                 throw ValidationException::withMessages([
                     'items' => $kind === Quote::KIND_ADICIONAL
                         ? 'No hay conceptos nuevos para cotizar.'
@@ -93,7 +96,7 @@ class CreateQuoteAction
             // Fija la tasa en la orden y devuelve el desglose de IVA
             $breakdown = $this->calculator->execute($order);
 
-            if ($kind === Quote::KIND_ADICIONAL) {
+            if ($borradorVacio || $kind === Quote::KIND_ADICIONAL) {
                 $breakdown = TaxCalculator::compute(
                     (float) $items->where('type', 'part')->sum('subtotal'),
                     (float) $items->where('type', 'labor')->sum('subtotal'),
@@ -120,6 +123,7 @@ class CreateQuoteAction
                 'kind'            => $kind,
                 'folio'           => $base . '-' . $letra . $version,
                 'status'          => Quote::BORRADOR,
+                'hash_version'    => Quote::HASH_V2,
                 'tax_rate'        => $breakdown['tax_rate'],
                 'parts_subtotal'  => $breakdown['parts_subtotal'],
                 'labor_subtotal'  => $breakdown['labor_subtotal'],

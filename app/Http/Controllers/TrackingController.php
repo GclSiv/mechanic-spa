@@ -208,7 +208,11 @@ class TrackingController extends Controller
                 $data['hash'],
             );
         } catch (\Illuminate\Validation\ValidationException $e) {
-            return back()->withErrors(['quote' => $e->validator->errors()->first('status')]);
+            return back()->withErrors(['quote' => ($e->validator->errors()->first('status') ?: $e->validator->errors()->first() ?: 'Esta cotización no se puede aceptar en este momento.')]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->withErrors(['quote' => 'No fue posible registrar tu aceptación. Intenta de nuevo o contacta al taller.']);
         }
 
         return back()->with('success', 'Cotización aceptada. ¡Gracias!');

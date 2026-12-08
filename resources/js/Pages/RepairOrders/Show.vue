@@ -1,6 +1,8 @@
 <script setup>
 import FollowUpLogger from '@/Components/FollowUpLogger.vue';
 import BitacoraNotas from '@/Components/Historial/BitacoraNotas.vue';
+import DiagnosticoPanel from '@/Components/Mecanico/DiagnosticoPanel.vue';
+import SolicitudesRefaccion from '@/Components/Mecanico/SolicitudesRefaccion.vue';
 import PaymentPanel from '@/Components/PaymentPanel.vue';
 import QuotesPanel from '@/Components/QuotesPanel.vue';
 import ProximoServicioForm from '@/Components/Ordenes/ProximoServicioForm.vue';
@@ -26,6 +28,9 @@ const props = defineProps({
     financial_breakdown: Object,
     estado_financiero: Object,
     settings: Object,
+    catalogo_cotizacion: { type: Array, default: () => [] },
+    servicios_cotizacion: { type: Array, default: () => [] },
+    indicadores_cotizacion: { type: Object, default: null },
     statuses: Array,
     mechanics: Array,
     services: Array,
@@ -33,6 +38,10 @@ const props = defineProps({
     isAdmin: Boolean,
     // Solo owner/admin: resumen derivado de comunicación con el cliente (tracking_url, autorización, cotización actual).
     comunicacion: { type: Object, default: null },
+    // MEC-02B: diagnósticos y solicitudes de refacción de la orden (sin datos financieros para el mecánico).
+    diagnosticos: { type: Array, default: () => [] },
+    solicitudes_refaccion: { type: Array, default: () => [] },
+    catalogo_refacciones: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -65,12 +74,14 @@ const tabActiva = ref('resumen');
 const tabs = computed(() => [
     { key: 'resumen', label: t('expediente.tabs.resumen') },
     { key: 'diagnostico', label: t('expediente.tabs.diagnostico') },
-    { key: 'trabajo', label: t('expediente.tabs.trabajo') },
     ...(props.isAdmin ? [
         { key: 'cotizaciones', label: t('expediente.tabs.cotizaciones') },
+    ] : []),
+    { key: 'trabajo', label: t('expediente.tabs.trabajo') },
+    { key: 'evidencia', label: t('expediente.tabs.evidencia') },
+    ...(props.isAdmin ? [
         { key: 'pagos', label: t('expediente.tabs.pagos') },
     ] : []),
-    { key: 'evidencia', label: t('expediente.tabs.evidencia') },
     { key: 'historial', label: t('expediente.tabs.historial') },
 ]);
 
@@ -81,7 +92,6 @@ const bitacoraVisible = computed(() => ['recibido', 'diagnostico', 'espera-pieza
 // Diagnóstico: estado real (needs_quote) y acción real (diagnosisComplete). Sin campos nuevos.
 const cerradaOrden = computed(() => props.orden.esta_cerrada === true);
 const diagnosticoReportado = computed(() => props.orden.needs_quote === true);
-const accionDiagnosticoVisible = computed(() => !cerradaOrden.value && !diagnosticoReportado.value);
 const fotosAvance = computed(() => (props.orden.avance_photos ?? props.orden.avancePhotos ?? []).length);
 
 // Condición derivada y montos: solo se leen de la fuente financiera central (estado_financiero). No se recalcula.
@@ -147,13 +157,6 @@ function submitReassign() {
     });
 }
 
-// ── Diagnóstico terminado ─────────────────────────────────────────────
-const diagnosisForm = useForm({});
-function markDiagnosisComplete() {
-    diagnosisForm.post(route('repair-orders.diagnosis.complete', page.props.orden?.id), {
-        preserveScroll: true,
-    });
-}
 
 // ── Lightbox fotos de recepción ───────────────────────────────────────
 const lightboxSrc = ref(null);
@@ -405,14 +408,8 @@ function removeItem(itemId) {
                                 </div>
                             </dl>
 
-                            <div v-if="accionDiagnosticoVisible || (isAdmin && !cerradaOrden)" class="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                                <button
-                                    v-if="accionDiagnosticoVisible"
-                                    type="button"
-                                    :disabled="diagnosisForm.processing"
-                                    class="ds-focus inline-flex h-control items-center rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:opacity-90 disabled:opacity-50"
-                                    @click="markDiagnosisComplete"
-                                >{{ $t('expediente.diagAccion') }}</button>
+                            <div v-if="isAdmin && !cerradaOrden" class="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+
                                 <button
                                     v-if="isAdmin && !cerradaOrden"
                                     type="button"
@@ -420,9 +417,10 @@ function removeItem(itemId) {
                                     @click="openReassign"
                                 >{{ $t('show.reasignar') }}</button>
                             </div>
-                            <p v-if="accionDiagnosticoVisible" class="mt-2 text-ds-caption text-ink-muted">{{ $t('expediente.diagAccionAyuda') }}</p>
                             <p v-if="cerradaOrden" class="mt-4 text-ds-body text-ink-secondary">{{ $t('expediente.diagCerrada') }}</p>
                         </section>
+
+                        <DiagnosticoPanel :orden-id="orden.id" :diagnosticos="diagnosticos" :is-admin="isAdmin" :cerrada="cerradaOrden" class="md:col-span-2" />
 
                         <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4">
                             <p class="text-ds-body text-ink-secondary">{{ $t('expediente.diagNotas') }}</p>
@@ -436,11 +434,12 @@ function removeItem(itemId) {
 
                     <!-- TRABAJO -->
                     <div v-if="tabActiva === 'trabajo'" class="space-y-6">
+                        <SolicitudesRefaccion :orden-id="orden.id" :solicitudes="solicitudes_refaccion" :catalogo="catalogo_refacciones" :is-admin="isAdmin" :cerrada="cerradaOrden" />
                         <!-- TRABAJO: conceptos operativos de la orden. Permisos y estados vienen del backend; sin cálculos en Vue -->
                         <section class="rounded-xl border border-line bg-surface p-4 md:p-5">
                             <header class="mb-2 flex flex-wrap items-center justify-between gap-3">
                                 <h2 class="text-ds-label font-semibold uppercase tracking-wider text-ink-muted">{{ $t('expediente.trabTitulo') }}</h2>
-                                <button v-if="puedeAgregarConceptos" type="button" @click="showModal = true"
+                                <button v-if="puedeAgregarConceptos && isAdmin" type="button" @click="showModal = true"
                                     class="ds-focus rounded-lg bg-navy px-4 py-2 text-ds-caption font-semibold text-white transition hover:opacity-90">
                                     {{ $t('cotizacion.agregarConcepto') }}
                                 </button>
@@ -471,7 +470,7 @@ function removeItem(itemId) {
                                 </li>
                             </ul>
                             <p v-else class="py-8 text-center text-ds-body text-ink-muted">
-                                {{ puedeAgregarConceptos && isAdmin ? $t('cotizacion.sinArticulos') : puedeAgregarConceptos ? $t('expediente.trabSinRefaccionesMecanico') : $t('expediente.trabSinConceptos') }}
+                                {{ isAdmin ? (puedeAgregarConceptos ? $t('cotizacion.sinArticulos') : $t('expediente.trabSinConceptos')) : $t('mecanicoUi.trabajoSoloLectura') }}
                             </p>
                         </section>
 
@@ -480,7 +479,7 @@ function removeItem(itemId) {
                     <!-- COTIZACIONES: solo admin -->
                     <div v-if="tabActiva === 'cotizaciones' && isAdmin">
                         <EnlaceSeguimiento v-if="isAdmin && comunicacion?.tracking_url" :tracking-url="comunicacion.tracking_url" :order-id="orden.id" class="md:col-span-2" />
-                        <QuotesPanel :orden="orden" :tracking-url="comunicacion?.tracking_url ?? ''" />
+                        <QuotesPanel :orden="orden" :tracking-url="comunicacion?.tracking_url ?? ''" :indicadores="indicadores_cotizacion" :catalogo="catalogo_cotizacion" :servicios="servicios_cotizacion" />
                     </div>
 
                     <!-- PAGOS: solo admin -->

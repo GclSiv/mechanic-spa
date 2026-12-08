@@ -87,7 +87,7 @@ class PartStockAtomicTest extends TestCase
         $this->assertSame(0, $part->fresh()->stock);
     }
 
-    public function test_mechanic_request_with_insufficient_stock_fails_without_decrement(): void
+    public function test_mechanic_cannot_add_part_even_with_stock_and_no_decrement(): void
     {
         $user = User::factory()->create(['role' => User::ROLE_MECHANIC]);
         $mechanic = \App\Models\Mechanic::create([
@@ -98,7 +98,7 @@ class PartStockAtomicTest extends TestCase
         $order = RepairOrder::factory()->create(['mechanic_id' => $mechanic->id]);
         $part = $this->part(1);
 
-        $this->agregarRefaccion($user, $order, $part, 3)->assertSessionHasErrors(['quantity']);
+        $this->agregarRefaccion($user, $order, $part, 3)->assertForbidden();
 
         $this->assertSame(1, $part->fresh()->stock);
     }

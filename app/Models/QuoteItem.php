@@ -11,7 +11,7 @@ class QuoteItem extends Model
     use HasFactory;
 
     protected $fillable = [
-        'quote_id', 'order_item_id', 'part_id', 'type', 'description',
+        'quote_id', 'order_item_id', 'part_id', 'service_id', 'type', 'description',
         'quantity', 'unit_price', 'subtotal',
     ];
 
@@ -24,5 +24,10 @@ class QuoteItem extends Model
     public function quote(): BelongsTo
     {
         return $this->belongsTo(Quote::class);
+    }
+
+    public function service()
+    {
+        return $this->belongsTo(Service::class);
     }
 }

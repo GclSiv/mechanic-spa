@@ -325,6 +325,12 @@ Route::middleware(['auth'])
         Route::patch('/{quote}/approve', [\App\Http\Controllers\QuoteController::class, 'approve'])->name('approve');
         Route::patch('/{quote}/reject', [\App\Http\Controllers\QuoteController::class, 'reject'])->name('reject');
         Route::get('/{quote}/pdf', [\App\Http\Controllers\QuoteController::class, 'pdf'])->name('pdf');
+
+        // COT-03C: editor de borradores (solo administración). No materializa ni consume inventario.
+        Route::post('/borradores', [\App\Http\Controllers\QuoteDraftController::class, 'store'])->name('borradores.store');
+        Route::post('/{quote}/lineas', [\App\Http\Controllers\QuoteDraftController::class, 'agregarLinea'])->name('lineas.store');
+        Route::patch('/{quote}/lineas/{linea}', [\App\Http\Controllers\QuoteDraftController::class, 'actualizarLinea'])->name('lineas.update');
+        Route::delete('/{quote}/lineas/{linea}', [\App\Http\Controllers\QuoteDraftController::class, 'quitarLinea'])->name('lineas.destroy');
         Route::delete('/{quote}', [\App\Http\Controllers\QuoteController::class, 'destroy'])->name('destroy');
     });
 
@@ -427,3 +433,18 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 Route::middleware(['auth', 'role:mechanic'])->group(function () {
     Route::get('/mis-comisiones', [\App\Http\Controllers\MisComisionesController::class, 'index'])->name('mis-comisiones.index');
 });
+
+// MEC-02B · Diagnósticos y solicitudes de refacción sobre órdenes asignadas. La revisión de solicitudes es solo admin.
+Route::middleware(['auth', 'own.order'])
+    ->prefix('repair-orders/{order}')
+    ->name('repair-orders.')
+    ->group(function () {
+        Route::post('/diagnosticos', [\App\Http\Controllers\DiagnosticReportController::class, 'store'])->name('diagnosticos.store');
+        Route::patch('/diagnosticos/{reporte}', [\App\Http\Controllers\DiagnosticReportController::class, 'update'])->name('diagnosticos.update');
+        Route::patch('/diagnosticos/{reporte}/finalizar', [\App\Http\Controllers\DiagnosticReportController::class, 'finalizar'])->name('diagnosticos.finalizar');
+        Route::post('/solicitudes-refaccion', [\App\Http\Controllers\PartsRequestController::class, 'store'])->name('solicitudes.store');
+        Route::patch('/solicitudes-refaccion/{solicitud}/cancelar', [\App\Http\Controllers\PartsRequestController::class, 'cancelar'])->name('solicitudes.cancelar');
+        Route::patch('/solicitudes-refaccion/{solicitud}/revision', [\App\Http\Controllers\PartsRequestController::class, 'revisar'])
+            ->middleware('role:admin')
+            ->name('solicitudes.revision');
+    });

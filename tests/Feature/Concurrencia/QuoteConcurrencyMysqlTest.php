@@ -52,25 +52,35 @@ class QuoteConcurrencyMysqlTest extends TestCase
 
     protected function tearDown(): void
     {
-        if ($this->ordenes !== []) {
-            $ids = $this->ordenes;
-            $quoteIds = Quote::whereIn('repair_order_id', $ids)->pluck('id')->all();
-            $clientIds = RepairOrder::whereIn('id', $ids)->with('recepcion')->get()
-                ->map(fn ($o) => $o->recepcion?->client_id)->filter()->unique()->all();
-            $vehicleIds = RepairOrder::whereIn('id', $ids)->with('recepcion')->get()
-                ->map(fn ($o) => $o->recepcion?->vehicle_id)->filter()->unique()->all();
-
-            QuoteItem::whereIn('quote_id', $quoteIds)->delete();
-            Quote::whereIn('id', $quoteIds)->delete();
-            Payment::whereIn('repair_order_id', $ids)->delete();
-            RepairOrderItem::whereIn('repair_order_id', $ids)->delete();
-            RepairOrder::whereIn('id', $ids)->delete();
-            Recepcion::whereIn('client_id', $clientIds)->delete();
-            Vehicle::whereIn('id', $vehicleIds)->delete();
-            Client::whereIn('id', $clientIds)->delete();
+        try {
+            if ($this->ordenes !== []) {
+                $this->limpiarFixtures($this->ordenes);
+            }
+        } finally {
+            parent::tearDown();
         }
+    }
 
-        parent::tearDown();
+    /**
+     * Borrado de fixtures en orden de dependencias, restringido a los registros de esta prueba.
+     * Los conceptos (repair_order_items.quote_item_id, restrictOnDelete) se eliminan antes que las
+     * líneas de cotización. No se usa foreign_key_checks ni se altera el esquema.
+     */
+    private function limpiarFixtures(array $ids): void
+    {
+        $quoteIds = Quote::whereIn('repair_order_id', $ids)->pluck('id')->all();
+        $ordenes = RepairOrder::whereIn('id', $ids)->with('recepcion')->get();
+        $clientIds = $ordenes->map(fn ($o) => $o->recepcion?->client_id)->filter()->unique()->all();
+        $vehicleIds = $ordenes->map(fn ($o) => $o->recepcion?->vehicle_id)->filter()->unique()->all();
+
+        Payment::whereIn('repair_order_id', $ids)->delete();
+        RepairOrderItem::whereIn('repair_order_id', $ids)->delete();
+        QuoteItem::whereIn('quote_id', $quoteIds)->delete();
+        Quote::whereIn('id', $quoteIds)->delete();
+        RepairOrder::whereIn('id', $ids)->delete();
+        Recepcion::whereIn('client_id', $clientIds)->delete();
+        Vehicle::whereIn('id', $vehicleIds)->delete();
+        Client::whereIn('id', $clientIds)->delete();
     }
 
     private function orden(): RepairOrder
@@ -90,6 +100,7 @@ class QuoteConcurrencyMysqlTest extends TestCase
 
     /**
      * Lanza los trabajos a la vez: todos listos, barrera común, luego resultados.
+     * Los procesos y los ficheros temporales se liberan siempre (finally), aunque falle una espera.
      *
      * @param  array<int, array<int, mixed>>  $trabajos  [accion, ...argumentos]
      * @return array<int, array<string, mixed>>
@@ -102,40 +113,48 @@ class QuoteConcurrencyMysqlTest extends TestCase
         $listo = $dir.DIRECTORY_SEPARATOR.'listo';
 
         $procesos = [];
-        foreach ($trabajos as $trabajo) {
-            $p = new Process(array_merge(
-                [PHP_BINARY, base_path('tests/Concurrencia/worker.php'), $trabajo[0], $barrera, $listo],
-                array_map('strval', array_slice($trabajo, 1)),
-            ));
-            $p->setTimeout(60);
-            $p->start();
-            $procesos[] = $p;
+
+        try {
+            foreach ($trabajos as $trabajo) {
+                $p = new Process(array_merge(
+                    [PHP_BINARY, base_path('tests/Concurrencia/worker.php'), $trabajo[0], $barrera, $listo],
+                    array_map('strval', array_slice($trabajo, 1)),
+                ));
+                $p->setTimeout(60);
+                $p->start();
+                $procesos[] = $p;
+            }
+
+            $limite = microtime(true) + 30;
+            while (count(glob($listo.'.*') ?: []) < count($trabajos) && microtime(true) < $limite) {
+                usleep(20000);
+            }
+            $this->assertCount(count($trabajos), glob($listo.'.*') ?: [], 'Los procesos hijos no arrancaron a tiempo.');
+
+            touch($barrera);
+
+            $resultados = [];
+            foreach ($procesos as $p) {
+                $p->wait();
+                $lineas = array_values(array_filter(explode("\n", trim($p->getOutput()))));
+                $ultima = end($lineas) ?: '';
+                $resultados[] = json_decode($ultima, true) ?? [
+                    'ok' => false, 'error' => 'salida_no_valida', 'stderr' => trim($p->getErrorOutput()),
+                ];
+            }
+
+            return $resultados;
+        } finally {
+            foreach ($procesos as $p) {
+                if ($p->isRunning()) {
+                    $p->stop(0);
+                }
+            }
+            foreach (glob($dir.DIRECTORY_SEPARATOR.'*') ?: [] as $archivo) {
+                @unlink($archivo);
+            }
+            @rmdir($dir);
         }
-
-        $limite = microtime(true) + 30;
-        while (count(glob($listo.'.*') ?: []) < count($trabajos) && microtime(true) < $limite) {
-            usleep(20000);
-        }
-        $this->assertCount(count($trabajos), glob($listo.'.*') ?: [], 'Los procesos hijos no arrancaron a tiempo.');
-
-        touch($barrera);
-
-        $resultados = [];
-        foreach ($procesos as $p) {
-            $p->wait();
-            $lineas = array_values(array_filter(explode("\n", trim($p->getOutput()))));
-            $ultima = end($lineas) ?: '';
-            $resultados[] = json_decode($ultima, true) ?? [
-                'ok' => false, 'error' => 'salida_no_valida', 'stderr' => trim($p->getErrorOutput()),
-            ];
-        }
-
-        foreach (glob($dir.DIRECTORY_SEPARATOR.'*') ?: [] as $archivo) {
-            unlink($archivo);
-        }
-        rmdir($dir);
-
-        return $resultados;
     }
 
     private function enviada(RepairOrder $order): Quote
@@ -264,5 +283,43 @@ class QuoteConcurrencyMysqlTest extends TestCase
         $this->assertEquals($estadoAntes['total_tecnico'], $estadoDespues['total_tecnico'], 'El total técnico no cambia.');
         $this->assertEquals((float) $q->fresh()->total, (float) $estadoDespues['total_autorizado'], 'Autorizado = total de la única aprobación.');
         $this->assertEquals(0.0, (float) $estadoDespues['total_pagado']);
+    }
+
+    /**
+     * COT-03E-R1/R2: dos autorizaciones simultáneas con una línea independiente. La materialización
+     * ocurre una sola vez y el concepto queda asociado a la única aprobación ganadora.
+     */
+    public function test_aprobacion_concurrente_con_linea_independiente_materializa_una_sola_vez(): void
+    {
+        $order = $this->orden();
+        $q = app(\App\Actions\Quotes\CreateQuoteAction::class)->execute($order, null, Quote::KIND_PRINCIPAL, true);
+        $linea = new QuoteItem();
+        $linea->forceFill([
+            'quote_id' => $q->id, 'type' => 'labor', 'description' => 'Frenos',
+            'quantity' => 1, 'unit_price' => 600, 'subtotal' => 600,
+        ])->save();
+        $q->markSent();
+        $conceptosAntes = RepairOrderItem::where('repair_order_id', $order->id)->count();
+        $movimientosAntes = \App\Models\StockMovement::count();
+        $mecanicosAntes = RepairOrderItem::whereNotNull('mechanic_id')->count();
+
+        $resultados = $this->competir([
+            ['approve', $q->id, 'Cliente A'],
+            ['approve', $q->id, 'Cliente B'],
+        ]);
+
+        $this->assertSame(1, $this->exitosos($resultados), 'Solo una aprobación debe ser efectiva.');
+        $this->assertSame(1, RepairOrderItem::where('quote_item_id', $linea->id)->count(), 'Un único concepto por línea.');
+        $this->assertSame($conceptosAntes + 1, RepairOrderItem::where('repair_order_id', $order->id)->count());
+        $concepto = RepairOrderItem::where('quote_item_id', $linea->id)->firstOrFail();
+        $this->assertSame((int) $concepto->id, (int) QuoteItem::whereKey($linea->id)->value('order_item_id'), 'Referencias coherentes.');
+        $this->assertSame(1, RepairOrderItem::where('billed_quote_id', $q->id)->whereNotNull('quote_item_id')->count());
+        $this->assertSame($movimientosAntes, \App\Models\StockMovement::count(), 'Sin movimientos de inventario.');
+        $this->assertSame($mecanicosAntes, RepairOrderItem::whereNotNull('mechanic_id')->count(), 'Sin comisiones nuevas.');
+
+        $ganadora = $q->fresh();
+        $this->assertSame(Quote::APROBADA, $ganadora->status);
+        $total = app(EstadoFinancieroAction::class)->execute($order->fresh())['total_autorizado'];
+        $this->assertEquals(round((float) $ganadora->total, 2), round((float) $total, 2), 'El total autorizado se reconoce una sola vez.');
     }
 }

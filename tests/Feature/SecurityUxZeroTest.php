@@ -250,7 +250,7 @@ class SecurityUxZeroTest extends TestCase
 
     // ── SECURITY-4: refacciones solo en órdenes abiertas ──────────────────
 
-    public function test_mecanico_agrega_refaccion_en_orden_abierta_a_precio_de_catalogo(): void
+    public function test_mecanico_no_agrega_refaccion_en_orden_abierta_aunque_manipule_precio(): void
     {
         [$user, $mecanico] = $this->mechanic();
         $orden = $this->orderIn('en-reparacion', $mecanico);
@@ -263,10 +263,9 @@ class SecurityUxZeroTest extends TestCase
                 'quantity'   => 1,
                 'unit_price' => 1,
             ])
-            ->assertRedirect();
+            ->assertForbidden();
 
-        $item = RepairOrderItem::where('repair_order_id', $orden->id)->firstOrFail();
-        $this->assertSame(150.0, (float) $item->unit_price);
+        $this->assertSame(0, RepairOrderItem::where('repair_order_id', $orden->id)->count());
     }
 
     public function test_mecanico_no_agrega_refaccion_en_orden_entregada(): void

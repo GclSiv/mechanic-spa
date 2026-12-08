@@ -107,6 +107,16 @@ class RepairOrder extends Model
     }
 
     /** Orden en un estado de cierre (entregado o rechazado), según RepairOrderStatus::CERRADOS. */
+    public function diagnosticReports(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DiagnosticReport::class)->orderBy("id");
+    }
+
+    public function partsRequests(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(PartsRequest::class)->orderBy("id");
+    }
+
     public function estaCerrada(): bool
     {
         return in_array($this->status?->slug, RepairOrderStatus::CERRADOS, true);

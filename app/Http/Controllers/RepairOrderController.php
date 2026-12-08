@@ -23,11 +23,9 @@ class RepairOrderController extends Controller
     {
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. No se pueden registrar conceptos.');
 
-        if (! $request->user()->isAdmin()) {
-            // El mecánico solo registra refacciones, al precio de catálogo (nunca el que envíe el navegador).
-            abort_unless($request->input('type') === 'part', 403, 'Solo puedes registrar refacciones.');
-            $request->merge(['unit_price' => \App\Models\Part::find($request->input('part_id'))?->sale_price]);
-        }
+        // MEC-02B: los conceptos facturables y su inventario los registra solo administración.
+        // El mecánico solicita refacciones (parts_requests) y no altera importes, conceptos ni stock.
+        abort_unless($request->user()->isAdmin(), 403, 'Solo administración registra conceptos. Usa una solicitud de refacción.');
 
         $esRefaccion = $request->input('type') === 'part';
 
@@ -225,6 +223,54 @@ class RepairOrderController extends Controller
                     ? ['id', 'name', 'sale_price', 'stock', 'low_stock_threshold']
                     : ['id', 'name', 'stock', 'low_stock_threshold']),
             'isAdmin'             => $isAdmin,
+            // MEC-02B: diagnósticos y solicitudes de la orden. Sin precios ni datos financieros.
+            // El historial de revisiones y las notas internas solo se envían a administración.
+            'diagnosticos' => $order->diagnosticReports()
+                ->with(['mechanic:id,name'] + ($isAdmin ? ['revisiones.usuario:id,name'] : []))
+                ->get()
+                ->map(fn (\App\Models\DiagnosticReport $d) => array_merge([
+                    'id' => $d->id,
+                    'estado' => $d->estado,
+                    'contenido' => $d->contenido(),
+                    'mecanico' => $d->mechanic?->name,
+                    // Permiso calculado en backend: solo el autor puede editar un borrador de su orden abierta.
+                    'puede_editar' => ! $isAdmin && $d->estado === \App\Models\DiagnosticReport::BORRADOR
+                        && (int) $d->mechanic_id === (int) (auth()->user()->mechanic?->id ?? 0) && ! $order->estaCerrada(),
+                    'creado' => optional($d->created_at)->format('d/m/Y H:i'),
+                    'finalizado' => optional($d->finalizado_at)->format('d/m/Y H:i'),
+                ], $isAdmin ? ['revisiones' => $d->revisiones->map(fn ($r) => [
+                        'accion' => $r->accion,
+                        'usuario' => $r->usuario?->name,
+                        'fecha' => optional($r->created_at)->format('d/m/Y H:i'),
+                    ])->values()] : []))->values(),
+            'solicitudes_refaccion' => $order->partsRequests()
+                ->with(['part:id,name', 'solicitante:id,name'] + ($isAdmin ? ['revisor:id,name'] : []))
+                ->get()
+                ->map(fn (\App\Models\PartsRequest $s) => array_merge([
+                    'id' => $s->id,
+                    'part_id' => $s->part_id,
+                    'part_name' => $s->part?->name,
+                    'descripcion' => $s->descripcion,
+                    'cantidad' => $s->cantidad,
+                    'numero_parte' => $s->numero_parte,
+                    'marca_sugerida' => $s->marca_sugerida,
+                    'especificaciones' => $s->especificaciones,
+                    'prioridad' => $s->prioridad,
+                    'justificacion_tecnica' => $s->justificacion_tecnica,
+                    'observaciones' => $s->observaciones,
+                    'estado' => $s->estado,
+                    'solicitante' => $s->solicitante?->name,
+                    'creado' => optional($s->created_at)->format('d/m/Y H:i'),
+                    'puede_cancelar' => ! $isAdmin
+                        && $s->estado === \App\Models\PartsRequest::PENDIENTE
+                        && (int) $s->requested_by_mechanic_id === (int) (auth()->user()->mechanic?->id ?? 0),
+                ], $isAdmin ? ['notas_administracion' => $s->notas_administracion, 'revisado_por' => $s->revisor?->name] : []))->values(),
+            // Catálogo para elegir una refacción existente en una solicitud. Sin precios ni existencias.
+            'catalogo_refacciones' => \App\Models\Part::orderBy('name')->get(['id', 'name']),
+            // COT-03C: datos del editor de cotizaciones. Solo administración; incluye existencias.
+            'catalogo_cotizacion' => $isAdmin ? \App\Models\Part::orderBy('name')->get(['id', 'name', 'sku', 'stock']) : [],
+            'servicios_cotizacion' => $isAdmin ? \App\Models\Service::activos()->orderBy('name')->get(['id', 'name']) : [],
+            'indicadores_cotizacion' => $isAdmin ? \App\Actions\Quotes\IndicadoresCotizacionAction::desde($order, $estadoFinanciero) : null,
         ]);
     }
 
@@ -249,7 +295,8 @@ class RepairOrderController extends Controller
 
     public function removeItem(RepairOrder $order, RepairOrderItem $item, EstadoFinancieroAction $estado, \App\Actions\Parts\RegistrarMovimientoStockAction $stock)
     {
-        abort_unless(auth()->user()->isAdmin() || $item->type === 'part', 403, 'Solo puedes eliminar refacciones.');
+        // MEC-02B: el mecánico no elimina conceptos facturables; solo administración.
+        abort_unless(auth()->user()->isAdmin(), 403, 'Solo administración elimina conceptos.');
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. No se pueden eliminar conceptos.');
 
         if ($item->repair_order_id !== $order->id) {
@@ -331,28 +378,15 @@ class RepairOrderController extends Controller
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. No se puede registrar el diagnóstico.');
 
         $mechanic   = auth()->user()->mechanic;
-        $statusDiag = \App\Models\RepairOrderStatus::where('slug', 'diagnostico')->first();
-
-        // Solo cambiar a 'diagnostico' si la orden está en 'recibido'
-        $slugsQueActualiza = ['recibido'];
-        $cambiarStatus = $statusDiag
-            && in_array($order->status?->slug, $slugsQueActualiza);
-
-        \Illuminate\Support\Facades\DB::transaction(function () use ($order, $mechanic, $statusDiag, $cambiarStatus) {
-            $order->update([
-                'needs_quote' => true,
-                'status_id'   => $cambiarStatus ? $statusDiag->id : $order->status_id,
-            ]);
-
-            $order->followUps()->create([
-                'mechanic_id' => $mechanic?->id,
-                'description' => '✅ Mecánico reporta diagnóstico terminado. Pendiente de envío de cotización al cliente.',
-                'date'        => now()->format('Y-m-d H:i:s'),
-            ]);
-        });
+        // MEC-02B: punto único de "diagnóstico terminado". Sin notificación falsa al administrador.
+        app(\App\Actions\RepairOrders\MarcarDiagnosticoTerminadoAction::class)->execute(
+            $order,
+            $mechanic,
+            '✅ Mecánico reporta diagnóstico terminado. Pendiente de envío de cotización al cliente.',
+        );
 
         return redirect()->route('repair-orders.show', $order)
-            ->with('success', 'Diagnóstico marcado. El administrador ha sido notificado.');
+            ->with('success', 'Diagnóstico marcado como terminado.');
     }
 
     /**

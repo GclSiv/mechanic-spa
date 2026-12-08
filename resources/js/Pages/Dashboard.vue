@@ -229,8 +229,8 @@ const formatCurrency = (val) =>
                 </div>
 
                 <div class="flex flex-col gap-3 border-t border-line px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-                    <Link :href="route('recepcion.index')" class="ds-focus rounded text-ds-control font-semibold text-navy hover:underline">
-                        {{ $t('dashboard.verTodos') }}
+                    <Link :href="isAdmin ? route('recepcion.index') : route('repair-orders.index')" class="ds-focus rounded text-ds-control font-semibold text-navy hover:underline">
+                        {{ isAdmin ? $t('dashboard.verTodos') : $t('mecanicoUi.verTodasOrdenes') }}
                     </Link>
                     <nav v-if="recentRecepcions.last_page > 1" class="flex flex-wrap items-center gap-2 text-ds-caption text-ink-muted" aria-label="Paginación">
                         <span>{{ $t('dashboard.mostrando') }} {{ recentRecepcions.from }}–{{ recentRecepcions.to }} {{ $t('dashboard.de') }} {{ recentRecepcions.total }} {{ $t('dashboard.recepciones') }}</span>

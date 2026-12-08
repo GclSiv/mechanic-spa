@@ -258,11 +258,13 @@ class MechanicRestrictionsTest extends TestCase
 
     // ── Refacciones y mano de obra ────────────────────────────────────────
 
-    public function test_mechanic_adds_a_part_at_catalog_price_and_stock_is_discounted(): void
+    public function test_mechanic_cannot_add_part_and_stock_is_untouched(): void
     {
         [$user, $mechanic] = $this->mechanic();
         $order = $this->assignedOrder($mechanic);
         $part = $this->part(['sale_price' => 150, 'stock' => 5]);
+        $totalAntes = (float) $order->fresh()->estimated_cost;
+        $movimientosAntes = \App\Models\StockMovement::count();
 
         $this->actingAs($user)
             ->post(route('repair-orders.items.store', $order), [
@@ -271,15 +273,12 @@ class MechanicRestrictionsTest extends TestCase
                 'quantity'   => 2,
                 'unit_price' => 1, // el navegador intenta fijar otro precio
             ])
-            ->assertRedirect();
+            ->assertForbidden();
 
-        $this->assertDatabaseHas('repair_order_items', [
-            'repair_order_id' => $order->id,
-            'type'            => 'part',
-            'part_id'         => $part->id,
-            'unit_price'      => 150,
-        ]);
-        $this->assertSame(3, $part->fresh()->stock);
+        $this->assertDatabaseCount('repair_order_items', 0);
+        $this->assertSame(5, $part->fresh()->stock);
+        $this->assertSame($totalAntes, (float) $order->fresh()->estimated_cost);
+        $this->assertSame($movimientosAntes, \App\Models\StockMovement::count());
     }
 
     public function test_mechanic_cannot_add_labor(): void
@@ -318,11 +317,13 @@ class MechanicRestrictionsTest extends TestCase
         $this->assertSame(5, $part->fresh()->stock);
     }
 
-    public function test_mechanic_can_remove_a_part_from_an_assigned_order(): void
+    public function test_mechanic_cannot_remove_a_part_from_its_assigned_order(): void
     {
         [$user, $mechanic] = $this->mechanic();
         $order = $this->assignedOrder($mechanic);
         $part = $this->part(['stock' => 4]);
+        $totalAntes = (float) $order->fresh()->estimated_cost;
+        $movimientosAntes = \App\Models\StockMovement::count();
         $item = RepairOrderItem::create([
             'repair_order_id' => $order->id,
             'type'            => 'part',
@@ -335,9 +336,13 @@ class MechanicRestrictionsTest extends TestCase
 
         $this->actingAs($user)
             ->delete(route('repair-orders.items.destroy', [$order, $item]))
-            ->assertRedirect();
+            ->assertForbidden();
 
-        $this->assertDatabaseMissing('repair_order_items', ['id' => $item->id]);
+        $this->assertDatabaseHas('repair_order_items', ['id' => $item->id, 'quantity' => 1, 'unit_price' => 150]);
+        $this->assertSame(1, RepairOrderItem::where('repair_order_id', $order->id)->count());
+        $this->assertSame(4, $part->fresh()->stock);
+        $this->assertSame($totalAntes, (float) $order->fresh()->estimated_cost);
+        $this->assertSame($movimientosAntes, \App\Models\StockMovement::count());
     }
 
     public function test_mechanic_cannot_remove_labor(): void

@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\Payment;
 use App\Models\Quote;
 use App\Models\Recepcion;
+use App\Support\PeriodoNegocio;
 use App\Models\RepairOrder;
 use App\Models\RepairOrderItem;
 use App\Models\User;
@@ -79,7 +80,7 @@ class QuoteLifecycleCot02Test extends TestCase
 
         $this->assertSame(Quote::ENVIADA, $q->status);
         $this->assertNotNull($q->sent_at);
-        $this->assertSame(now()->addDays(Quote::VIGENCIA_DIAS)->toDateString(), $q->valid_until?->toDateString());
+        $this->assertSame(PeriodoNegocio::hoyMas(Quote::VIGENCIA_DIAS), $q->valid_until?->toDateString());
     }
 
     public function test_reenviar_no_extiende_la_vigencia(): void
@@ -104,7 +105,7 @@ class QuoteLifecycleCot02Test extends TestCase
         $order = $this->orden();
         $vieja = $this->cotizar($order);
         $vieja->markSent();
-        $vieja->update(['valid_until' => now()->subDay()->toDateString()]);
+        $vieja->update(['valid_until' => PeriodoNegocio::hoyMas(-1)]);
 
         $nueva = $this->cotizar($order);
 
@@ -119,7 +120,7 @@ class QuoteLifecycleCot02Test extends TestCase
     {
         $q = $this->cotizar($this->orden());
         $q->markSent();
-        $q->update(['valid_until' => now()->subDay()->toDateString()]);
+        $q->update(['valid_until' => PeriodoNegocio::hoyMas(-1)]);
         $q->refresh();
 
         $this->assertTrue($q->vencida);
@@ -277,7 +278,7 @@ class QuoteLifecycleCot02Test extends TestCase
         $order = $this->orden();
         $vieja = $this->cotizar($order);
         $vieja->markSent();
-        $vieja->update(['valid_until' => now()->subDay()->toDateString()]);
+        $vieja->update(['valid_until' => PeriodoNegocio::hoyMas(-1)]);
         $this->cotizar($order); // sustituye la vencida, que sí se envió
 
         $this->get(route('tracking.show', ['token' => $order->tracking_token]))
