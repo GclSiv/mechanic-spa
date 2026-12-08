@@ -269,9 +269,11 @@ class RepairOrderController extends Controller
                         && (int) $s->requested_by_mechanic_id === (int) (auth()->user()->mechanic?->id ?? 0),
                 ], $isAdmin ? ['notas_administracion' => $s->notas_administracion, 'revisado_por' => $s->revisor?->name] : []))->values(),
             // Catálogo para elegir una refacción existente en una solicitud. Sin precios ni existencias.
-            'catalogo_refacciones' => \App\Models\Part::orderBy('name')->get(['id', 'name']),
+            'catalogo_refacciones' => \App\Models\Part::orderBy('name')->get(['id', 'name'])
+                ->map(fn (\App\Models\Part $p) => ['id' => $p->id, 'name' => $p->name])->values(),
             // COT-03C: datos del editor de cotizaciones. Solo administración; incluye existencias.
-            'catalogo_cotizacion' => $isAdmin ? \App\Models\Part::orderBy('name')->get(['id', 'name', 'sku', 'stock']) : [],
+            'catalogo_cotizacion' => $isAdmin ? \App\Models\Part::orderBy('name')->get(['id', 'name', 'sku', 'stock'])
+                ->map(fn (\App\Models\Part $p) => ['id' => $p->id, 'name' => $p->name, 'sku' => $p->sku, 'stock' => $p->stock])->values() : [],
             'servicios_cotizacion' => $isAdmin ? \App\Models\Service::activos()->orderBy('name')->get(['id', 'name']) : [],
             'indicadores_cotizacion' => $isAdmin ? \App\Actions\Quotes\IndicadoresCotizacionAction::desde($order, $estadoFinanciero) : null,
         ]);
