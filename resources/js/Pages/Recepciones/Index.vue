@@ -14,6 +14,10 @@ import { useI18n } from 'vue-i18n';
 const props = defineProps({ recepciones: Object });
 
 const page = usePage();
+
+// Identificador de la última recepción registrada: flash de un solo uso, fijado una vez por visita.
+const ultimaRegistrada = ref(page.props.flash?.last_id ?? null);
+const urlPdf = (id) => route('recepcion.pdf', id) + '?lang=' + (localStorage.getItem('jk_locale') ?? 'es');
 const { t, te } = useI18n();
 
 const isAdmin = computed(() => page.props.auth?.isAdmin === true);
@@ -75,6 +79,40 @@ function doDel() {
             >{{ t('recepcionUi.nueva') }}</Link>
         </PageHeader>
 
+        <div
+            v-if="ultimaRegistrada"
+            role="status"
+            class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-green-300 bg-green-50 p-4 dark:border-green-700 dark:bg-green-950/40"
+        >
+            <div class="min-w-0">
+                <p class="text-ds-section-title font-semibold text-green-800 dark:text-green-200">{{ t('recepcionUi.registradaOk') }}</p>
+                <p class="text-ds-caption text-ink-secondary">
+                    {{ t('recepcionUi.folioLabel') }} <span class="font-mono font-semibold">#{{ String(ultimaRegistrada).padStart(4, '0') }}</span>.
+                    {{ t('recepcionUi.confirmacionAyuda') }}
+                </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <a
+                    :href="urlPdf(ultimaRegistrada)"
+                    target="_blank"
+                    rel="noopener"
+                    class="ds-focus inline-flex h-control items-center gap-2 rounded-lg bg-green-700 px-4 text-ds-control font-semibold text-white hover:bg-green-800"
+                >
+                    <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V5.625c0-.621-.504-1.125-1.125-1.125h-7.5c-.621 0-1.125.504-1.125 1.125v3.026" /></svg>
+                    <span>{{ t('recepcionUi.imprimirRecepcion') }}</span>
+                </a>
+                <Link
+                    :href="route('recepcion.show', ultimaRegistrada)"
+                    class="ds-focus inline-flex h-control items-center rounded-lg border border-line bg-surface px-4 text-ds-control font-semibold text-navy hover:bg-surface-2"
+                >{{ t('recepcionUi.verRecepcion') }}</Link>
+                <button
+                    type="button"
+                    class="ds-focus inline-flex h-control items-center rounded-lg px-3 text-ds-control text-ink-secondary hover:bg-surface-2"
+                    @click="ultimaRegistrada = null"
+                >{{ t('recepcionUi.cerrarConfirmacion') }}</button>
+            </div>
+        </div>
+
         <div class="mt-6 min-w-0 space-y-4">
             <p v-if="filas.length" class="text-ds-caption text-ink-muted tabular-nums">
                 {{ t('recepcionUi.cuenta', { n: recepciones.total }) }}
@@ -124,29 +162,44 @@ function doDel() {
                                 <div class="flex flex-wrap justify-end gap-1.5 xl:gap-2">
                                     <Link
                                         :href="route('recepcion.show', rec.id)"
-                                        class="ds-focus inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-navy hover:bg-surface-2"
-                                    >{{ t('recepcionUi.ver') }}</Link>
+                                        class="ds-focus inline-flex h-control-compact items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-300 bg-blue-50 px-3 text-ds-control font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-200"
+                                    >
+                                        <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                        <span>{{ t('recepcionUi.ver') }}</span>
+                                    </Link>
                                     <Link
                                         :href="route('recepcion.edit', rec.id)"
-                                        class="ds-focus inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control text-ink-secondary hover:bg-surface-2"
-                                    >{{ t('recepcionUi.editar') }}</Link>
+                                        class="ds-focus inline-flex h-control-compact items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400 bg-amber-50 px-3 text-ds-control font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-200"
+                                    >
+                                        <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" /></svg>
+                                        <span>{{ t('recepcionUi.editar') }}</span>
+                                    </Link>
                                     <a
-                                        :href="route('recepcion.pdf', rec.id)"
+                                        :href="urlPdf(rec.id)"
                                         target="_blank"
                                         rel="noopener"
-                                        class="ds-focus hidden xl:inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control text-ink-secondary hover:bg-surface-2"
-                                    >{{ t('recepcionUi.imprimir') }}</a>
+                                        class="ds-focus inline-flex h-control-compact items-center gap-1.5 whitespace-nowrap rounded-lg bg-green-700 px-3 text-ds-control font-semibold text-white hover:bg-green-800 dark:bg-green-600 dark:hover:bg-green-500"
+                                    >
+                                        <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V5.625c0-.621-.504-1.125-1.125-1.125h-7.5c-.621 0-1.125.504-1.125 1.125v3.026" /></svg>
+                                        <span>{{ t('recepcionUi.imprimirRecepcion') }}</span>
+                                    </a>
                                     <a
                                         v-if="rec.vehicle"
                                         :href="route('vehicles.history', rec.vehicle.id)"
-                                        class="ds-focus hidden xl:inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control text-ink-secondary hover:bg-surface-2"
-                                    >{{ t('recepcionUi.historialVehiculo') }}</a>
+                                        class="ds-focus inline-flex h-control-compact items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control text-ink-secondary hover:bg-surface-2"
+                                    >
+                                        <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                        <span>{{ t('recepcionUi.historialVehiculo') }}</span>
+                                    </a>
                                     <button
                                         v-if="isAdmin"
                                         type="button"
-                                        class="ds-focus inline-flex h-control-compact items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-ds-control font-semibold text-danger-text hover:bg-danger-soft"
+                                        class="ds-focus inline-flex h-control-compact items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-300 bg-red-50 px-3 text-ds-control font-semibold text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-950/40 dark:text-red-200"
                                         @click="askDelete(rec.id)"
-                                    >{{ t('recepcionUi.eliminar') }}</button>
+                                    >
+                                        <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
+                                        <span>{{ t('recepcionUi.eliminar') }}</span>
+                                    </button>
                                 </div>
                             </td>
                         </tr>

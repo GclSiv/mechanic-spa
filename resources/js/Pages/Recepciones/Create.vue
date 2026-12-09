@@ -11,7 +11,7 @@ import ReceptionItemsEditor from '@/Components/Recepciones/ReceptionItemsEditor.
 import DamageDiagram from '@/Components/DamageDiagram.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
 import { diagramaParaTipo, zonasDe } from '@/Components/DamageDiagrams/diagramas.js';
-import { Head, Link, useForm, usePage, router } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref, watch, computed, onMounted, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -28,7 +28,6 @@ const props = defineProps({
     mechanics: { type: Array, default: () => [] }, // MEC-02B-FIX-04: mecánicos activos elegibles
 });
 
-const page = usePage();
 const { t } = useI18n();
 const isNewClient = ref(true);
 
@@ -77,27 +76,6 @@ onMounted(() => {
         nextTick(() => { form.vehicle_id = vid; });
     }
 });
-
-// ── Registro exitoso ──────────────────────────────────────────────────
-const showSuccessModal = ref(false);
-
-watch(
-    () => page.props.flash,
-    (flash) => {
-        if (flash?.last_id || flash?.success) showSuccessModal.value = true;
-    },
-    { deep: true }
-);
-
-const closeModal = () => {
-    showSuccessModal.value = false;
-    router.visit(route('recepcion.index'));
-};
-
-const printPdf = (id) => {
-    window.open(route('recepcion.pdf', id), '_blank');
-    closeModal();
-};
 
 // ── Formulario ────────────────────────────────────────────────────────
 const form = useForm({
@@ -650,17 +628,5 @@ const submit = () => {
             </div>
         </div>
 
-        <!-- MODAL: REGISTRO EXITOSO -->
-        <div v-if="showSuccessModal" class="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="exito-title" class="w-full max-w-sm rounded-xl border border-line bg-surface p-6 text-center shadow-xl">
-                <h2 id="exito-title" class="text-ds-section-title text-navy">{{ t('recepcion_form.ingresoExitoso') }}</h2>
-                <p class="mt-2 text-ds-caption text-ink-muted">{{ t('recepcion_form.folioRegistrado') }}</p>
-                <p class="mb-6 font-mono text-ds-page-title text-navy">#{{ page.props.flash?.last_id }}</p>
-                <div class="flex flex-col gap-2">
-                    <button type="button" class="ds-focus h-control rounded-lg bg-navy px-4 text-ds-control font-semibold text-white hover:bg-navy/90" @click="printPdf(page.props.flash?.last_id)">{{ t('recepcion_form.imprimirNota') }}</button>
-                    <button type="button" class="ds-focus h-control rounded-lg border border-line bg-surface px-4 text-ds-control font-semibold text-ink-secondary hover:bg-surface-2" @click="closeModal">{{ t('recepcionUi.volverRecepciones') }}</button>
-                </div>
-            </div>
-        </div>
     </AppShellLayout>
 </template>
