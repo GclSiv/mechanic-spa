@@ -110,8 +110,9 @@ Route::middleware(['auth'])->group(function () {
             Route::delete('/{recepcion}', 'destroy')->name('recepcion.destroy');
             Route::get('/{recepcion}/pdf', 'print')->name('recepcion.pdf');
             Route::post('/{recepcion}/generate-order', 'generateOrder')->name('recepcion.generate-order');
+            Route::post('/{recepcion}/fotos', 'agregarFotos')->name('recepcion.fotos.store'); // REC-FOTO-01
     });
-    Route::get('/recepciones/{recepcion}/fotos/{indice}', [\App\Http\Controllers\RecepcionController::class, 'foto'])->whereNumber('indice')->name('recepcion.foto');
+    Route::get('/recepciones/{recepcion}/fotos/{indice}', [\App\Http\Controllers\RecepcionController::class, 'foto'])->whereNumber('indice')->middleware('auth')->name('recepcion.foto');
 
     // ========================================================
     // MÓDULO 5: GESTIÓN DE MECÁNICOS (solo admin)

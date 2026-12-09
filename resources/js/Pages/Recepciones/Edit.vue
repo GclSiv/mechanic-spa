@@ -10,6 +10,7 @@ import ReceptionConditionFields from '@/Components/Recepciones/ReceptionConditio
 import ReceptionItemsEditor from '@/Components/Recepciones/ReceptionItemsEditor.vue';
 import { identificadorDe, formatLectura } from '@/Components/Recepciones/recepcionV2.js';
 import DamageDiagram from '@/Components/DamageDiagram.vue';
+import ReceptionFotosAgregar from '@/Components/Recepciones/ReceptionFotosAgregar.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 
@@ -28,6 +29,9 @@ const props = defineProps({
     // Activos, más el guardado aunque esté inactivo. Solo editable mientras la recepción no tenga orden.
     mechanics: { type: Array, default: () => [] },
     mecanicoBloqueado: { type: Boolean, default: false },
+    // REC-FOTO-01: fotos por índice con su incorporación posterior; bloqueadas si la orden está cerrada.
+    fotos: { type: Array, default: () => [] },
+    fotosBloqueadas: { type: Boolean, default: false },
 });
 const { t } = useI18n();
 
@@ -142,6 +146,9 @@ const submit = () => {
                 <h2 id="sec-condicion" class="text-ds-section-title text-navy">{{ t('recepcion_form.condiciones') }}</h2>
                 <ReceptionConditionFields :form="form" :lights="warningLights" />
             </section>
+
+            <!-- REC-FOTO-01: agregar fotografías después del registro. Operación aparte; no reenvía datos de ingreso. -->
+            <ReceptionFotosAgregar :recepcion-id="recepcion.id" :fotos="fotos" :bloqueada="fotosBloqueadas" />
 
             <!-- Daños registrados: solo lectura, con el diagrama guardado al registrarlos -->
             <section v-if="recepcion.damages?.length" aria-labelledby="sec-danos-guardados" class="min-w-0 rounded-xl border border-line bg-surface p-5 sm:p-6">

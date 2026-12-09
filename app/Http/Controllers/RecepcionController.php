@@ -451,6 +451,9 @@ class RecepcionController extends Controller
                 ->orderBy('name')->get(['id', 'name', 'is_active']),
             // Con orden, el responsable de la recepción ya no se cambia aquí: manda la orden.
             'mecanicoBloqueado' => \App\Models\RepairOrder::where('recepcion_id', $recepcion->id)->exists(),
+            // REC-FOTO-01: fotos por índice con su incorporación posterior, y si la orden cerrada impide agregar más.
+            'fotos'             => $this->fotosParaEdicion($recepcion),
+            'fotosBloqueadas'   => $this->ordenCerradaParaFotos($recepcion),
             // Diagrama con el que se muestran los daños: snapshot guardado, nunca el tipo actual si difieren.
             'damageDiagram' => DiagramaDano::deRecepcion($recepcion, $recepcion->vehicle?->vehicleType),
             ...$this->catalogosVehiculo(),
@@ -494,6 +497,44 @@ class RecepcionController extends Controller
                 'sort_order'  => $orden++,
             ]);
         }
+    }
+
+    /**
+     * REC-FOTO-01: agrega fotografías a una recepción registrada. Solo admin (ruta con role:admin).
+     * No reenvía ni modifica datos de ingreso; las fotos anteriores se conservan.
+     */
+    public function agregarFotos(\App\Http\Requests\AgregarFotosRecepcionRequest $request, Recepcion $recepcion, \App\Actions\Recepciones\AgregarFotosRecepcionAction $action)
+    {
+        $action->execute($recepcion, $request->file('photos'), $request->user());
+
+        return redirect()->back()->with('success', 'Fotografías agregadas correctamente');
+    }
+
+    /** REC-FOTO-01: fotos por índice. Sin fila de trazabilidad = histórica, con metadatos desconocidos. */
+    private function fotosParaEdicion(Recepcion $recepcion): array
+    {
+        $zona = config('business.timezone', 'America/Mexico_City');
+        $meta = \App\Models\RecepcionEvidencia::query()
+            ->where('recepcion_id', $recepcion->id)->get()->keyBy('path');
+
+        return collect($recepcion->photos ?? [])->values()->map(function ($ruta, $indice) use ($meta, $zona) {
+            $m = is_string($ruta) ? $meta->get($ruta) : null;
+
+            return [
+                'indice' => $indice,
+                'incorporacion' => $m ? [
+                    'usuario' => $m->author_name_snapshot,  // histórico: no cambia si la cuenta cambia de nombre o se elimina
+                    'fecha'   => $m->incorporated_at?->copy()->timezone($zona)->toIso8601String(),
+                ] : null,
+            ];
+        })->all();
+    }
+
+    private function ordenCerradaParaFotos(Recepcion $recepcion): bool
+    {
+        $orden = RepairOrder::with('status')->where('recepcion_id', $recepcion->id)->first();
+
+        return $orden?->estaCerrada() ?? false;
     }
 
     /**

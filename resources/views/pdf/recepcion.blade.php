@@ -331,7 +331,7 @@ Refacciones: {{ $settings->warranty_parts_days }} días a partir de la entrega.<
 PÁGINA 2 — EVIDENCIA FOTOGRÁFICA
 ================================================================ --}}
 @php
-$photos = is_array($recepcion->photos) ? $recepcion->photos : json_decode($recepcion->photos ?? '[]', true);
+$photos = \App\Support\FotosRecepcion::paraPdf($recepcion);
 @endphp
 @if($photos && count($photos) > 0)
 <div class="page page-break">
@@ -353,7 +353,7 @@ $photos = is_array($recepcion->photos) ? $recepcion->photos : json_decode($recep
 <tr>
 @foreach($row as $photo)
 <td style="text-align: center; padding: 8px; border: none;">
-@php($absoluta = \App\Support\ArchivoPrivado::rutaAbsoluta($photo))<img src="{{ $absoluta }}" class="photo-img" alt="Foto del vehículo">
+@php($absoluta = \App\Support\ArchivoPrivado::rutaAbsoluta($photo['ruta']))<img src="{{ $absoluta }}" class="photo-img" alt="Foto del vehículo">@if($photo['posterior'])<div style="font-size:7px;color:#555;margin-top:3px;">Fotografía agregada posteriormente · {{ $photo['posterior'] }}</div>@endif
 </td>
 @endforeach
 @if(count($row) === 1) <td style="width: 50%;"></td> @endif
