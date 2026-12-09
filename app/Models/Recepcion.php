@@ -16,6 +16,7 @@ class Recepcion extends Model
     protected $fillable = [
         'client_id',
         'vehicle_id',
+        'mechanic_id',
         'fuel_level',
         'miles',
         'reading_type',
@@ -53,6 +54,14 @@ class Recepcion extends Model
     public function vehicle()
     {
         return $this->belongsTo(Vehicle::class);
+    }
+
+    /**
+     * Responsable elegido al registrar la recepción (opcional). La orden conserva su propio responsable.
+     */
+    public function mechanic()
+    {
+        return $this->belongsTo(\App\Models\Mechanic::class);
     }
 
     public function repairOrder()

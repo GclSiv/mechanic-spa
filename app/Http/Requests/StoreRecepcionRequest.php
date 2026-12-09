@@ -30,6 +30,9 @@ class StoreRecepcionRequest extends FormRequest
         $sinVehiculo = ! $this->filled('vehicle_id');
 
         return [
+            // Mecánico responsable opcional: solo mecánicos activos. Se valida aunque el cliente lo manipule.
+            'mechanic_id' => ['nullable', Rule::exists('mechanics', 'id')->where('is_active', true)],
+
             // Cliente
             // Recepción nueva solo para clientes activos: un client_id inactivo se rechaza aunque se manipule el request.
             'client_id'        => ['nullable', Rule::exists('clients', 'id')->where('is_active', true)],

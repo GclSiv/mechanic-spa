@@ -521,6 +521,12 @@ export default {
         zona_gen_estructura: 'Structure',
     },
     recepcionUi: {
+        secMecanico: 'Responsible mechanic',
+        mecanicoAyuda: 'Optional. You can leave it unassigned and assign it later from the order file.',
+        mecanicoResponsable: 'Responsible mechanic',
+        sinResponsable: 'No one assigned yet',
+        mecanicoInactivo: 'inactive',
+        mecanicoBloqueado: 'The responsible mechanic cannot be changed because the reception already has an order. Change it from the work order.',
         cuenta: '{n} reception(s)',
         anterior: 'Previous',
         siguiente: 'Next',
@@ -1349,6 +1355,10 @@ export default {
         guardadoOk:      'Saved successfully',
     },
     followup: {
+        reasignar: 'Reassign',
+        motivoCambio: 'Reassignment reason *',
+        motivoPlaceholder: 'Explain why the responsible mechanic changes',
+        mismoMecanico: 'That mechanic is already responsible.',
         mecanico:          'Assigned Mechanic',
         tecnico:           'Responsible Technician',
         seleccionarMec:    '-- Select mechanic --',
@@ -1502,6 +1512,9 @@ export default {
         eliminada:        'Category deleted successfully.',
     },
     show: {
+        asignarMecanico: 'Assign mechanic',
+        confirmarAsignacion: 'Confirm assignment',
+        mismoMecanico: 'That mechanic is already responsible. No change will be recorded.',
         mecanico:              'Assigned Mechanic',
         pendienteCotizacion:   'Diagnosis ready — quote pending',
         diagnosticoTerminado:  '✅ Diagnosis Complete',

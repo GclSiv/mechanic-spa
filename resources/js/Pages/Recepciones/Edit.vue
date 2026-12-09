@@ -25,6 +25,9 @@ const props = defineProps({
     // Diagrama con el que se registraron los daños (snapshot). No cambia aunque el tipo del vehículo cambie.
     damageDiagram: { type: String, default: 'car' },
     legacyVehicle: Object, // { brand, model } en texto, si el vehículo no tiene FK
+    // Activos, más el guardado aunque esté inactivo. Solo editable mientras la recepción no tenga orden.
+    mechanics: { type: Array, default: () => [] },
+    mecanicoBloqueado: { type: Boolean, default: false },
 });
 const { t } = useI18n();
 
@@ -62,6 +65,7 @@ const form = useForm({
     engine: vehicle.engine || '',
 
     // Recepción
+    mechanic_id: props.recepcion.mechanic_id ?? '',
     // Lectura: solo se llena con una unidad guardada. Un valor histórico (miles) sin unidad NO se copia al formulario;
     // se muestra aparte como lectura histórica, y miles no se modifica al guardar.
     reading_type: props.recepcion.reading_type || '',
@@ -127,7 +131,7 @@ const submit = () => {
             </section>
 
             <section aria-label="Ingreso" class="min-w-0 rounded-xl border border-line bg-surface p-5 sm:p-6">
-                <ReceptionIntakeFields :form="form" :legacy-reading="lecturaHistoricaTexto" />
+                <ReceptionIntakeFields :form="form" :legacy-reading="lecturaHistoricaTexto" :mechanics="mechanics" :mechanic-locked="mecanicoBloqueado" />
             </section>
 
             <section aria-label="Elementos recibidos" class="min-w-0 rounded-xl border border-line bg-surface p-5 sm:p-6">

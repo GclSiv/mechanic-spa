@@ -276,19 +276,26 @@ class ClosedOrderGuardTest extends TestCase
         $orden = $this->orden('en-reparacion', $mec);
         $admin = $this->admin();
 
+        // Orden con mecánico ya asignado: es una reasignación real y exige motivo.
         $this->actingAs($admin)
-            ->patch(route('repair-orders.mechanic.assign', $orden), ['mechanic_id' => $otro->id])
-            ->assertRedirect();
+            ->patch(route('repair-orders.mechanic.assign', $orden), [
+                'mechanic_id' => $otro->id,
+                'reason'      => 'Cambio de responsable',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
         $this->assertSame($otro->id, (int) $orden->refresh()->mechanic_id);
+        $this->assertSame(1, FollowUp::count());
 
         $this->actingAs($admin)
             ->post(route('repair-orders.mechanic.reassign', $orden), [
                 'mechanic_id' => $mec->id,
                 'reason'      => 'Vuelve al taller',
             ])
-            ->assertRedirect();
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
         $this->assertSame($mec->id, (int) $orden->refresh()->mechanic_id);
-        $this->assertSame(1, FollowUp::count());
+        $this->assertSame(2, FollowUp::count());
     }
 
     private function parte(): Part

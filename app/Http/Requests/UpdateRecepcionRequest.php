@@ -41,6 +41,9 @@ class UpdateRecepcionRequest extends FormRequest
             'rfc'              => 'nullable|string|max:13',
             'country'          => 'nullable|in:MX,US',
 
+            // Responsable de la recepción: existencia validada aquí; activo y permiso de cambio se validan en el controlador bajo bloqueo.
+            'mechanic_id'      => 'nullable|integer|exists:mechanics,id',
+
             // Vehículo (marca/modelo normalizados son opcionales: pueden seguir en texto)
             'brand_id'         => 'nullable|exists:brands,id',
             'vehicle_model_id' => 'nullable|exists:vehicle_models,id',

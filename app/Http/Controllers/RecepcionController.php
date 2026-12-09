@@ -64,6 +64,8 @@ class RecepcionController extends Controller
             'brands' => $brands,
             'clients' => $clients,
             'preselect' => $preselect,
+            // MEC-02B-FIX-04: solo mecánicos activos pueden elegirse como responsables.
+            'mechanics' => \App\Models\Mechanic::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             ...$this->catalogosVehiculo(),
         ]);
     }
@@ -324,6 +326,7 @@ class RecepcionController extends Controller
         $recepcion = Recepcion::create([
             'client_id'  => $client->id,
             'vehicle_id' => $vehicle->id,
+            'mechanic_id' => $request->mechanic_id ?: null,
             'fuel_level' => $request->fuel_level,
             'reading_type'  => $request->reading_type,
             'reading_value' => $request->reading_value,
@@ -443,6 +446,11 @@ class RecepcionController extends Controller
             'warningLights' => $testigos,
             'brands'        => $brands,
             'legacyVehicle' => $legacy,
+            // Activos, más el guardado aunque esté inactivo (para no perderlo al editar).
+            'mechanics'     => \App\Models\Mechanic::where(fn ($q) => $q->where('is_active', true)->orWhere('id', $recepcion->mechanic_id))
+                ->orderBy('name')->get(['id', 'name', 'is_active']),
+            // Con orden, el responsable de la recepción ya no se cambia aquí: manda la orden.
+            'mecanicoBloqueado' => \App\Models\RepairOrder::where('recepcion_id', $recepcion->id)->exists(),
             // Diagrama con el que se muestran los daños: snapshot guardado, nunca el tipo actual si difieren.
             'damageDiagram' => DiagramaDano::deRecepcion($recepcion, $recepcion->vehicle?->vehicleType),
             ...$this->catalogosVehiculo(),
@@ -489,6 +497,42 @@ class RecepcionController extends Controller
     }
 
     /**
+     * Responsable de la recepción (recepcions.mechanic_id). Significado: responsable al ingreso mientras no exista orden.
+     * Al generar la orden se copia una sola vez a repair_orders.mechanic_id, que desde entonces es la fuente canónica;
+     * esta columna no se sincroniza después y no se usa como responsable operativo.
+     * Solo cambia sin orden. Un valor sin cambio nunca bloquea (incluye un mecánico guardado que luego se desactivó).
+     */
+    private function actualizarResponsableRecepcion(Recepcion $recepcion, array $datos): void
+    {
+        if (! array_key_exists('mechanic_id', $datos)) {
+            return;
+        }
+
+        // Bloqueo de la fila antes de comparar: evita carreras con la generación de la orden.
+        $fila = Recepcion::whereKey($recepcion->id)->lockForUpdate()->firstOrFail(['id', 'mechanic_id']);
+        $nuevo = ($datos['mechanic_id'] === null || $datos['mechanic_id'] === '') ? null : (int) $datos['mechanic_id'];
+        $actual = $fila->mechanic_id !== null ? (int) $fila->mechanic_id : null;
+
+        if ($nuevo === $actual) {
+            return;
+        }
+
+        if (RepairOrder::where('recepcion_id', $recepcion->id)->lockForUpdate()->exists()) {
+            throw ValidationException::withMessages([
+                'mechanic_id' => 'La recepción ya tiene orden. El responsable se cambia desde la orden de trabajo.',
+            ]);
+        }
+
+        if ($nuevo !== null && ! \App\Models\Mechanic::whereKey($nuevo)->where('is_active', true)->exists()) {
+            throw ValidationException::withMessages([
+                'mechanic_id' => 'El mecánico seleccionado está inactivo. Elige un mecánico activo o deja la recepción sin responsable.',
+            ]);
+        }
+
+        $recepcion->update(['mechanic_id' => $nuevo]);
+    }
+
+    /**
      * Actualiza una recepción desde Editar. Solo escribe lo validado por UpdateRecepcionRequest.
      * No cambia cliente ni vehículo asignados, orden, estado, fotos ni daños.
      */
@@ -498,6 +542,9 @@ class RecepcionController extends Controller
         $datos = $request->validated();
 
         DB::transaction(function () use ($recepcion, $datos) {
+            // 0. Responsable de la recepción: solo sin orden, con bloqueo de la fila.
+            $this->actualizarResponsableRecepcion($recepcion, $datos);
+
             // 1. Cliente: solo campos presentes. El RFC sincroniza el perfil fiscal como en Store.
             if ($recepcion->client) {
                 $cliente = Arr::only($datos, ['first_name', 'last_name', 'phone', 'address', 'rfc', 'country']);
@@ -593,7 +640,7 @@ class RecepcionController extends Controller
     }
     public function generateOrder(Recepcion $recepcion, \App\Actions\RepairOrders\CreateRepairOrderAction $action)
     {
-        $order = $action->execute($recepcion);
+        $order = $action->execute($recepcion, auth()->user()?->name);
 
         return redirect()->route('repair-orders.show', $order->id);
     }

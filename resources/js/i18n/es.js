@@ -521,6 +521,12 @@ export default {
         zona_gen_estructura: 'Estructura',
     },
     recepcionUi: {
+        secMecanico: 'Mecánico responsable',
+        mecanicoAyuda: 'Opcional. Puedes dejarlo sin asignar y asignarlo después desde el expediente.',
+        mecanicoResponsable: 'Mecánico responsable',
+        sinResponsable: 'Sin responsable por ahora',
+        mecanicoInactivo: 'inactivo',
+        mecanicoBloqueado: 'El responsable no se puede cambiar porque la recepción ya tiene orden. Cámbialo desde la orden de trabajo.',
         cuenta: '{n} recepción(es)',
         anterior: 'Anterior',
         siguiente: 'Siguiente',
@@ -1349,6 +1355,10 @@ export default {
         guardadoOk:      'Guardado correctamente',
     },
     followup: {
+        reasignar: 'Reasignar',
+        motivoCambio: 'Motivo de reasignación *',
+        motivoPlaceholder: 'Explica por qué cambia el responsable',
+        mismoMecanico: 'Ese mecánico ya es el responsable.',
         mecanico:          'Mecánico Asignado',
         tecnico:           'Técnico Responsable',
         seleccionarMec:    '-- Seleccionar mecánico --',
@@ -1502,6 +1512,9 @@ export default {
         eliminada:        'Categoría eliminada correctamente.',
     },
     show: {
+        asignarMecanico: 'Asignar mecánico',
+        confirmarAsignacion: 'Confirmar asignación',
+        mismoMecanico: 'Ese mecánico ya es el responsable. No se registrará ningún cambio.',
         mecanico:              'Mecánico Asignado',
         pendienteCotizacion:   'Diagnóstico listo — pendiente de cotización',
         diagnosticoTerminado:  '✅ Diagnóstico Terminado',

@@ -147,12 +147,20 @@ const showModal = ref(false);
 const showReassignModal = ref(false);
 const reassignForm = useForm({ mechanic_id: '', reason: '' });
 
+// MEC-02B-FIX-04: sin mecánico es asignación inicial (sin motivo); con mecánico es reasignación (motivo obligatorio).
+const ordenTieneMecanico = computed(() => !!page.props.orden?.mechanic_id);
+const mecanicoCambia = computed(() => !!reassignForm.mechanic_id
+    && String(reassignForm.mechanic_id) !== String(page.props.orden?.mechanic_id ?? ''));
+const puedeConfirmarAsignacion = computed(() => mecanicoCambia.value
+    && (!ordenTieneMecanico.value || reassignForm.reason.trim().length >= 5));
+
 function openReassign() {
     reassignForm.mechanic_id = page.props.orden?.mechanic_id ?? '';
     reassignForm.reason = '';
     showReassignModal.value = true;
 }
 function submitReassign() {
+    if (!puedeConfirmarAsignacion.value || reassignForm.processing) return;
     reassignForm.post(route('repair-orders.mechanic.reassign', page.props.orden?.id), {
         onSuccess: () => { showReassignModal.value = false; reassignForm.reset(); },
     });
@@ -416,7 +424,7 @@ function removeItem(itemId) {
                                     type="button"
                                     class="ds-focus inline-flex h-control items-center rounded-lg border border-line bg-surface px-4 text-ds-control font-semibold text-navy hover:bg-surface-2"
                                     @click="openReassign"
-                                >{{ $t('show.reasignar') }}</button>
+                                >{{ ordenTieneMecanico ? $t('show.reasignar') : $t('show.asignarMecanico') }}</button>
                             </div>
                             <p v-if="cerradaOrden" class="mt-4 text-ds-body text-ink-secondary">{{ $t('expediente.diagCerrada') }}</p>
                         </section>
@@ -716,7 +724,7 @@ function removeItem(itemId) {
                     @click.self="showReassignModal = false">
                     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
                         <div class="bg-[#10213E] px-6 py-4 flex justify-between items-center">
-                            <h3 class="text-white font-black text-sm uppercase tracking-wider">{{ $t('show.reasignar') }}</h3>
+                            <h3 class="text-white font-black text-sm uppercase tracking-wider">{{ ordenTieneMecanico ? $t('show.reasignar') : $t('show.asignarMecanico') }}</h3>
                             <button @click="showReassignModal = false" class="text-gray-400 hover:text-white text-xl">✕</button>
                         </div>
                         <div class="p-6 space-y-4">
@@ -728,8 +736,9 @@ function removeItem(itemId) {
                                     <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
                                 </select>
                                 <p v-if="reassignForm.errors.mechanic_id" class="text-red-500 text-xs mt-1">{{ reassignForm.errors.mechanic_id }}</p>
+                                <p v-if="reassignForm.mechanic_id && !mecanicoCambia" class="text-gray-500 text-xs mt-1">{{ $t('show.mismoMecanico') }}</p>
                             </div>
-                            <div>
+                            <div v-if="ordenTieneMecanico">
                                 <label class="block text-xs font-bold text-gray-500 uppercase mb-1">{{ $t('show.motivoCambio') }} *</label>
                                 <textarea v-model="reassignForm.reason" rows="3"
                                     :placeholder="$t('show.motivoPlaceholder')"
@@ -742,9 +751,9 @@ function removeItem(itemId) {
                                 class="flex-1 border border-gray-200 text-gray-500 font-bold py-2.5 rounded-xl hover:bg-gray-50 transition text-sm">
                                 {{ $t('acciones.cancelar') }}
                             </button>
-                            <button @click="submitReassign" :disabled="reassignForm.processing"
+                            <button @click="submitReassign" :disabled="reassignForm.processing || !puedeConfirmarAsignacion"
                                 class="flex-1 bg-[#10213E] hover:bg-blue-900 disabled:opacity-50 text-white font-black py-2.5 rounded-xl transition text-sm">
-                                {{ reassignForm.processing ? '...' : $t('show.confirmarReasignacion') }}
+                                {{ reassignForm.processing ? '...' : (ordenTieneMecanico ? $t('show.confirmarReasignacion') : $t('show.confirmarAsignacion')) }}
                             </button>
                         </div>
                     </div>

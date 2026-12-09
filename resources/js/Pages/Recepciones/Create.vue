@@ -25,6 +25,7 @@ const props = defineProps({
     transmissions: { type: Array, default: () => [] },
     clients: Array,   // Clientes para elegir uno ya registrado
     preselect: Object, // { client_id, vehicle_id } desde "Nueva visita"
+    mechanics: { type: Array, default: () => [] }, // MEC-02B-FIX-04: mecánicos activos elegibles
 });
 
 const page = usePage();
@@ -137,6 +138,7 @@ const form = useForm({
     items: [],
     photos: [],
     symptoms: '',
+    mechanic_id: '',
 });
 
 const photoPreviews = ref([]);
@@ -508,7 +510,7 @@ const submit = () => {
 
             <!-- ═══ INGRESO Y SÍNTOMAS ═══ -->
             <section aria-label="Ingreso" class="min-w-0 rounded-xl border border-line bg-surface p-5 sm:p-6">
-                <ReceptionIntakeFields :form="form" />
+                <ReceptionIntakeFields :form="form" :mechanics="mechanics" />
             </section>
 
             <!-- ═══ ELEMENTOS RECIBIDOS (separados de refacciones y almacén) ═══ -->

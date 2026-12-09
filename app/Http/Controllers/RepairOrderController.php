@@ -219,7 +219,7 @@ class RepairOrderController extends Controller
             'comunicacion'        => $comunicacion,
             'settings'            => \App\Models\Setting::current()->brandingData(),
             'statuses'            => RepairOrderStatus::orderBy('id')->get(),
-            'mechanics'           => $isAdmin ? Mechanic::orderBy('name')->get(['id', 'name']) : [],
+            'mechanics'           => $isAdmin ? Mechanic::where('is_active', true)->orderBy('name')->get(['id', 'name']) : [],
             'services'            => $isAdmin ? \App\Models\Service::activos()->orderBy('name')->get(['id', 'name']) : [],
             'parts'               => \App\Models\Part::where('stock', '>', 0)->orderBy('name')
                 ->get($isAdmin
@@ -414,47 +414,35 @@ class RepairOrderController extends Controller
     /**
      * Reasignar mecánico con motivo obligatorio → guarda en bitácora.
      */
-    public function reassignMechanic(Request $request, RepairOrder $order)
+    public function reassignMechanic(Request $request, RepairOrder $order, \App\Actions\RepairOrders\AsignarMecanicoAction $asignar)
     {
-        abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. No se puede cambiar el mecánico.');
-
-        $request->validate([
-            'mechanic_id' => 'required|exists:mechanics,id',
-            'reason'      => 'required|string|min:5|max:500',
-        ]);
-
-        $previousName = $order->mechanic?->name ?? 'Sin asignar';
-        $newMechanic  = \App\Models\Mechanic::findOrFail($request->mechanic_id);
-
-        \Illuminate\Support\Facades\DB::transaction(function () use ($order, $request, $previousName, $newMechanic) {
-            $order->update(['mechanic_id' => $request->mechanic_id]);
-
-            $order->followUps()->create([
-                'mechanic_id' => $request->mechanic_id,
-                'description' => "🔄 Reasignación: {$previousName} → {$newMechanic->name}. Motivo: {$request->reason}",
-                'date'        => now()->format('Y-m-d H:i:s'),
-            ]);
-        });
-
-        return redirect()->route('repair-orders.show', $order)
-            ->with('success', 'Mecánico reasignado y motivo registrado en bitácora.');
+        return $this->aplicarAsignacionMecanico($request, $order, $asignar);
     }
 
     /**
-     * Fase 4: Asigna un mecánico a la orden.
+     * Fase 4 / MEC-02B-FIX-04: asigna mecánico. Mismo criterio que reassignMechanic: la primera asignación
+     * no exige motivo; una reasignación sí. Ambos formularios pasan por la misma acción y validación.
      */
-    public function assignMechanic(Request $request, RepairOrder $order)
+    public function assignMechanic(Request $request, RepairOrder $order, \App\Actions\RepairOrders\AsignarMecanicoAction $asignar)
+    {
+        return $this->aplicarAsignacionMecanico($request, $order, $asignar);
+    }
+
+    private function aplicarAsignacionMecanico(Request $request, RepairOrder $order, \App\Actions\RepairOrders\AsignarMecanicoAction $asignar): \Illuminate\Http\RedirectResponse
     {
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. No se puede cambiar el mecánico.');
 
-        $request->validate([
-            'mechanic_id' => 'nullable|exists:mechanics,id',
+        $datos = $request->validate([
+            'mechanic_id' => 'required|integer|exists:mechanics,id',
+            'reason'      => 'nullable|string|max:500',
         ]);
 
-        $order->update(['mechanic_id' => $request->mechanic_id ?? null]);
+        $resultado = $asignar->execute($order, (int) $datos['mechanic_id'], $datos['reason'] ?? null, $request->user()?->name);
 
         return redirect()->route('repair-orders.show', $order)
-            ->with('success', 'Mecánico asignado correctamente.');
+            ->with('success', $resultado['cambio']
+                ? ($resultado['inicial'] ? 'Mecánico asignado correctamente.' : 'Mecánico reasignado y motivo registrado en bitácora.')
+                : 'El mecánico ya era el responsable. No se registró ningún cambio.');
     }
 
     /**
