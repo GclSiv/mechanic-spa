@@ -78,8 +78,11 @@
     <table class="header-table">
         <tr>
             <td class="header-logo-cell">
-@if($settings->logoFilePath())
-<img src="{{ $settings->logoFilePath() }}" alt="Logo">
+@php
+$logoSrc = $settings->logoDataUri();
+@endphp
+@if($logoSrc)
+<img src="{{ $logoSrc }}" alt="Logo">
 @endif
             </td>
             <td class="header-info-cell">

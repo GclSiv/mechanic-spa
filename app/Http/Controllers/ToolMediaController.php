@@ -39,8 +39,11 @@ class ToolMediaController extends Controller
     {
         abort_unless($media->tool_id === $tool->id, 404);
 
-        $absoluta = Storage::disk(ToolMedia::DISCO)->path($media->path);
-        abort_unless(is_file($absoluta), 404);
+        [$absoluta, $temporal] = \App\Support\ArchivoPrivado::localParaRespuesta(
+            ToolMedia::disco(),
+            (string) $media->path,
+            \App\Support\ArchivoPrivado::MAX_BYTES_TEMPORAL,
+        );
 
         $nombre = $media->original_name ?: 'evidencia';
 
@@ -51,6 +54,9 @@ class ToolMediaController extends Controller
         ]);
 
         // BinaryFileResponse marca la respuesta como pública por defecto; la evidencia es privada.
+        if ($temporal) {
+            $respuesta->deleteFileAfterSend(true);
+        }
         $respuesta->setPrivate();
         $respuesta->headers->addCacheControlDirective('no-store');
 

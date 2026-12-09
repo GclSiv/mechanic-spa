@@ -16,8 +16,11 @@
 </head>
 <body>
 <div class="c">
-@if($settings->logoFilePath())
-<img src="{{ $settings->logoFilePath() }}" alt="Logo" style="width:46px; height:auto;">
+@php
+$logoSrc = $settings->logoDataUri();
+@endphp
+@if($logoSrc)
+<img src="{{ $logoSrc }}" alt="Logo" style="width:46px; height:auto;">
 @endif
 </div>
 <div class="c b" style="font-size: 12px;">{{ $settings->company_name }}</div>

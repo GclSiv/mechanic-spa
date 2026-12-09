@@ -119,8 +119,11 @@ THANK YOU FOOTER & PÁGINA 2
 <tr>
 <td class="header-logo-cell">
 
-@if($settings->logoFilePath())
-<img src="{{ $settings->logoFilePath() }}" alt="Logo">
+@php
+$logoSrc = $settings->logoDataUri();
+@endphp
+@if($logoSrc)
+<img src="{{ $logoSrc }}" alt="Logo">
 @endif
 
 </td>
@@ -332,6 +335,7 @@ PÁGINA 2 — EVIDENCIA FOTOGRÁFICA
 ================================================================ --}}
 @php
 $photos = \App\Support\FotosRecepcion::paraPdf($recepcion);
+$imagenesFoto = \App\Support\FotosRecepcion::imagenes($photos);
 @endphp
 @if($photos && count($photos) > 0)
 <div class="page page-break">
@@ -353,7 +357,17 @@ $photos = \App\Support\FotosRecepcion::paraPdf($recepcion);
 <tr>
 @foreach($row as $photo)
 <td style="text-align: center; padding: 8px; border: none;">
-@php($absoluta = \App\Support\ArchivoPrivado::rutaAbsoluta($photo['ruta']))<img src="{{ $absoluta }}" class="photo-img" alt="Foto del vehículo">@if($photo['posterior'])<div style="font-size:7px;color:#555;margin-top:3px;">Fotografía agregada posteriormente · {{ $photo['posterior'] }}</div>@endif
+@php
+    $imagenFoto = $imagenesFoto[$photo['ruta']] ?? ['estado' => \App\Support\ImagenPdf::FALTANTE, 'dato' => null];
+@endphp
+@if($imagenFoto['dato'])
+<img src="{{ $imagenFoto['dato'] }}" class="photo-img" alt="Foto del vehículo">
+@else
+<div style="font-size:7px;color:#555;">{{ \App\Support\ImagenPdf::etiqueta($imagenFoto['estado']) }}</div>
+@endif
+@if($photo['posterior'])
+<div style="font-size:7px;color:#555;margin-top:3px;">Fotografía agregada posteriormente · {{ $photo['posterior'] }}</div>
+@endif
 </td>
 @endforeach
 @if(count($row) === 1) <td style="width: 50%;"></td> @endif

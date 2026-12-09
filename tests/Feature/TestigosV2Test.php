@@ -31,9 +31,23 @@ class TestigosV2Test extends TestCase
         return User::factory()->create(['role' => User::ROLE_ADMIN]);
     }
 
+    /**
+     * La migración de clients declara client_status_id DEFAULT 1 con clave foránea a client_statuses, y
+     * RecepcionController::store() no asigna el estado al crear el cliente. Por eso la fixture debe existir con id 1.
+     * En MySQL el autoincrement no vuelve atrás tras cada rollback, así que no se puede confiar en el id generado.
+     */
+    private function estadoClienteActivoId1(): void
+    {
+        if (! ClientStatus::whereKey(1)->exists()) {
+            $estado = new ClientStatus(['name' => 'Active', 'color' => 'bg-green-500']);
+            $estado->id = 1;
+            $estado->save();
+        }
+    }
+
     private function datosNueva(array $testigos = [], string $apellido = 'Testigo'): array
     {
-        ClientStatus::firstOrCreate(['name' => 'Active'], ['color' => 'bg-green-500']);
+        $this->estadoClienteActivoId1();
         $marca = Brand::firstOrCreate(['name' => 'Genérica']);
         $modelo = VehicleModel::firstOrCreate(['brand_id' => $marca->id, 'name' => 'Modelo']);
 
@@ -54,9 +68,24 @@ class TestigosV2Test extends TestCase
 
     private function registrar(array $testigos, string $apellido = 'Testigo'): Recepcion
     {
-        $this->actingAs($this->admin())
-            ->post(route('recepcion.store'), $this->datosNueva($testigos, $apellido))
-            ->assertSessionHasNoErrors();
+        // Diagnóstico: los testigos de la prueba deben existir y estar activos en el catálogo persistido.
+        $activos = WarningLight::where('active', true)->whereIn('code', $testigos)->pluck('code')->all();
+        $this->assertEqualsCanonicalizing($testigos, $activos, 'Los testigos de la prueba no están activos en el catálogo persistido.');
+
+        $antes = Recepcion::count();
+        $respuesta = $this->actingAs($this->admin())
+            ->post(route('recepcion.store'), $this->datosNueva($testigos, $apellido));
+
+        // Sin redirección ni persistencia no se consulta la recepción: el fallo debe mostrar su causa real.
+        $this->assertSame(
+            302,
+            $respuesta->getStatusCode(),
+            'La creación de la recepción no redirigió. Estado HTTP: ' . $respuesta->getStatusCode()
+                . '. Claves de sesión: ' . json_encode(array_keys(session()->all()))
+                . '. Error flash: ' . (session('error') ?? 'ninguno'),
+        );
+        $respuesta->assertSessionHasNoErrors();
+        $this->assertSame($antes + 1, Recepcion::count(), 'La redirección no persistió la recepción.');
 
         return Recepcion::latest('id')->firstOrFail();
     }
@@ -359,6 +388,69 @@ class TestigosV2Test extends TestCase
 
         $this->assertSame('personalizado', $fuente['tipo']);
         $this->assertStringEndsWith($ruta, str_replace('\\', '/', $fuente['ruta']));
+    }
+
+    private function pngBytes(int $lado = 64): string
+    {
+        $img = imagecreatetruecolor($lado, $lado);
+        ob_start();
+        imagepng($img);
+        $png = (string) ob_get_clean();
+        imagedestroy($img);
+
+        return $png;
+    }
+
+    public function test_icono_personalizado_remoto_se_entrega_como_contenido_sin_ruta_fisica(): void
+    {
+        // SIMULADA: Storage::fake('s3'); no toca el bucket real.
+        config()->set('archivos.privado', 's3');
+        Storage::fake('s3');
+        $this->seed(WarningLightSeeder::class);
+        $png = $this->pngBytes();
+        $ruta = 'testigos/' . $this->hex32() . '.png';
+        Storage::disk('s3')->put($ruta, $png);
+        $testigo = WarningLight::where('code', 'brake')->firstOrFail();
+        $testigo->update(['custom_icon_path' => $ruta]);
+        $testigo = $testigo->fresh();
+
+        $fuente = $testigo->fuenteIcono();
+
+        $this->assertSame('personalizado', $fuente['tipo']);
+        $this->assertSame(['tipo', 'datos'], array_keys($fuente), 'Un disco remoto no debe exponer una ruta física.');
+        $this->assertSame('data:image/png;base64,' . base64_encode($png), $fuente['datos']);
+        $this->assertNull($testigo->rutaIconoPersonalizado());
+        $this->assertSame($fuente['datos'], \App\Support\IconosTestigo::imagenPdf($fuente));
+    }
+
+    public function test_icono_personalizado_local_conserva_el_contrato_historico_con_ruta(): void
+    {
+        Storage::fake('local');
+        $this->seed(WarningLightSeeder::class);
+        $ruta = 'testigos/' . $this->hex32() . '.png';
+        $this->pngEnDisco($ruta);
+        $testigo = WarningLight::where('code', 'brake')->firstOrFail();
+        $testigo->update(['custom_icon_path' => $ruta]);
+
+        $fuente = $testigo->fresh()->fuenteIcono();
+
+        $this->assertSame(['tipo', 'ruta'], array_keys($fuente));
+        $this->assertStringEndsWith($ruta, str_replace('\\', '/', $fuente['ruta']));
+        $this->assertStringStartsWith('data:image/png;base64,', \App\Support\IconosTestigo::imagenPdf($fuente));
+    }
+
+    public function test_icono_personalizado_invalido_en_disco_remoto_usa_biblioteca(): void
+    {
+        // SIMULADA: Storage::fake('s3').
+        config()->set('archivos.privado', 's3');
+        Storage::fake('s3');
+        $this->seed(WarningLightSeeder::class);
+        $ruta = 'testigos/' . $this->hex32() . '.png';
+        Storage::disk('s3')->put($ruta, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+        $testigo = WarningLight::where('code', 'brake')->firstOrFail();
+        $testigo->update(['custom_icon_path' => $ruta]);
+
+        $this->assertSame(['tipo' => 'biblioteca', 'clave' => 'brake'], $testigo->fresh()->fuenteIcono());
     }
 
     public function test_sin_icono_personalizado_usa_biblioteca_y_luego_warning(): void

@@ -75,7 +75,7 @@ class ToolMedia extends Model
         $mime = (string) $archivo->getMimeType();
         $tipo = str_starts_with($mime, 'video/') ? self::TIPO_VIDEO : self::TIPO_IMAGEN;
 
-        $ruta = Storage::disk(self::DISCO)->putFile(self::CARPETA . '/' . $herramienta->id, $archivo);
+        $ruta = Storage::disk(self::disco())->putFile(self::CARPETA . '/' . $herramienta->id, $archivo);
 
         return self::create([
             'tool_id'       => $herramienta->id,
@@ -88,10 +88,18 @@ class ToolMedia extends Model
         ]);
     }
 
+    /** Disco efectivo de evidencias de herramientas (config/archivos.php). */
+    public static function disco(): string
+    {
+        return (string) config('archivos.medios', self::DISCO);
+    }
+
     /** Borra el archivo físico y el registro. Solo se usa al quitar evidencia explícitamente. */
     public function eliminarArchivo(): void
     {
-        Storage::disk(self::DISCO)->delete($this->path);
+        if (Storage::disk(self::disco())->exists($this->path) && ! Storage::disk(self::disco())->delete($this->path)) {
+            throw new \RuntimeException('El almacenamiento no confirmó la eliminación de la evidencia.');
+        }
         $this->delete();
     }
 }

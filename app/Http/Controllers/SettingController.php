@@ -12,10 +12,11 @@ class SettingController extends Controller
 {
     public function logo()
     {
-        $path = Setting::current()->logoFilePath();
-        abort_if($path === null, 404);
+        $setting = Setting::current();
+        abort_unless($setting->hasLogo(), 404);
 
-        return response()->file($path, [
+        // Stream desde el disco configurado (local o S3). Sin URL permanente ni credenciales.
+        return Storage::disk($setting->logoDisco())->response($setting->logo_path, null, [
             'Cache-Control' => 'public, max-age=300',
         ]);
     }
@@ -58,15 +59,34 @@ class SettingController extends Controller
             'warranty_notes'           => 'nullable|string|max:1000',
         ]);
 
+        $disco = $settings->logoDisco();
+        $logoNuevo = null;
+        $logoAnterior = $settings->logo_path;
+
         if ($request->hasFile('logo')) {
-            if ($settings->logo_path && Storage::disk('public')->exists($settings->logo_path)) {
-                Storage::disk('public')->delete($settings->logo_path);
+            // Primero se escribe el nuevo; el anterior solo se borra tras confirmar la referencia.
+            $logoNuevo = $request->file('logo')->store('logos', $disco);
+            if (! is_string($logoNuevo) || $logoNuevo === '' || ! Storage::disk($disco)->exists($logoNuevo)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'logo' => 'No se pudo guardar el logotipo. Intenta de nuevo.',
+                ]);
             }
 
-            $data['logo_path'] = $request->file('logo')->store('logos', 'public');
+            $data['logo_path'] = $logoNuevo;
         }
 
-        $settings->update($data);
+        try {
+            $settings->update($data);
+        } catch (\Throwable $e) {
+            if ($logoNuevo !== null) {
+                Storage::disk($disco)->delete($logoNuevo);
+            }
+            throw $e;
+        }
+
+        if ($logoNuevo !== null && $logoAnterior && $logoAnterior !== $logoNuevo && Storage::disk($disco)->exists($logoAnterior)) {
+            Storage::disk($disco)->delete($logoAnterior);
+        }
 
         return back()->with('message', 'Configuración actualizada con éxito.');
     }

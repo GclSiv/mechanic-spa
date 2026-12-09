@@ -256,7 +256,7 @@ final class DemoResetAction
     private function discosConArchivo(string $ruta): array
     {
         $discos = [];
-        foreach (self::DISCOS_ARCHIVOS as $disco) {
+        foreach (ArchivoPrivado::discosLectura() as $disco) {
             try {
                 if (Storage::disk($disco)->exists($ruta)) {
                     $discos[] = $disco;

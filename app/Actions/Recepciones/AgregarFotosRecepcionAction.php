@@ -60,7 +60,7 @@ class AgregarFotosRecepcionAction
             });
         } catch (\Throwable $e) {
             foreach ($nuevas as $ruta) {
-                ArchivoPrivado::eliminar($ruta);
+                ArchivoPrivado::eliminarEnDisco($ruta);
             }
             throw $e;
         }

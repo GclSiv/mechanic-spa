@@ -92,12 +92,17 @@ class DiagnosticReportController extends Controller
         $archivo = $data['foto'];
         $path = ArchivoPrivado::guardar($archivo, 'diagnosticos/' . $reporte->id);
 
-        DiagnosticReportPhoto::create([
+        try {
+            DiagnosticReportPhoto::create([
             'diagnostic_report_id' => $reporte->id,
             'user_id' => $request->user()->id,
             'path' => $path,
             'nombre_original' => mb_substr(basename((string) $archivo->getClientOriginalName()), 0, 255),
-        ]);
+            ]);
+        } catch (\Throwable $e) {
+            ArchivoPrivado::eliminarEnDisco($path);
+            throw $e;
+        }
 
         return back()->with('success', 'Foto adjuntada al diagnóstico.');
     }

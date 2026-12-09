@@ -39,8 +39,11 @@
     <table class="header-table">
         <tr>
             <td class="header-logo-cell">
-@if($settings->logoFilePath())
-<img src="{{ $settings->logoFilePath() }}">
+@php
+$logoSrc = $settings->logoDataUri();
+@endphp
+@if($logoSrc)
+<img src="{{ $logoSrc }}">
 @endif
 </td>
             <td class="header-info-cell">

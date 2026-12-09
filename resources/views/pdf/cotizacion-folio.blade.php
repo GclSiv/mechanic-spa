@@ -31,8 +31,11 @@
         <tr>
             <td style="width:70px">
 
-@if($settings->logoFilePath())
-<img src="{{ $settings->logoFilePath() }}" alt="Logo" style="width:60px; height:auto;">
+@php
+$logoSrc = $settings->logoDataUri();
+@endphp
+@if($logoSrc)
+<img src="{{ $logoSrc }}" alt="Logo" style="width:60px; height:auto;">
 @endif
 
             </td>

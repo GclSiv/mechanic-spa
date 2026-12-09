@@ -6,11 +6,12 @@ use App\Models\Recepcion;
 use App\Models\RecepcionEvidencia;
 
 /**
- * Fotografías de una recepción para documentos (REC-FOTO-01-R1).
+ * Fotografías de una recepción para documentos (REC-FOTO-01-R1, STORAGE-01-R3).
  *
- * Devuelve cada ruta original con su marca de incorporación posterior. Las fotos originales no tienen
- * fila de trazabilidad: se devuelven con 'posterior' = null y no se les inventa autor ni fecha.
- * La fecha se formatea en la zona de negocio (config business.timezone); la BD guarda UTC.
+ * paraPdf() conserva el contrato histórico exacto: ['ruta', 'posterior'].
+ * Las fotos originales no tienen fila de trazabilidad: 'posterior' = null y no se les inventa autor ni fecha.
+ * imagenes() prepara la representación gráfica por separado, para no ampliar el contrato de datos del PDF.
+ * El PDF nunca incluye el nombre del trabajador ni metadatos privados.
  */
 final class FotosRecepcion
 {
@@ -36,5 +37,16 @@ final class FotosRecepcion
                 ];
             })
             ->all();
+    }
+
+    /**
+     * Representación gráfica de cada foto de paraPdf(), indexada por ruta.
+     *
+     * @param  array<int, array{ruta: string}>  $fotos
+     * @return array<string, array{estado: string, dato: ?string}>
+     */
+    public static function imagenes(array $fotos): array
+    {
+        return ImagenPdf::preparar(array_column($fotos, 'ruta'));
     }
 }

@@ -30,6 +30,11 @@ class MigratePrivateMedia extends Command
 
     public function handle(): int
     {
+        if (ArchivoPrivado::disco() !== ArchivoPrivado::DISCO) {
+            $this->error("Este comando copia al disco local (heredado). Con ARCHIVOS_PRIVADO_DISCO distinto usa app:copiar-media-persistente.");
+
+            return self::FAILURE;
+        }
         $contadores = ['copiadas' => 0, 'ya_migradas' => 0, 'faltantes' => 0, 'errores' => 0, 'retiradas' => 0];
         $vistas = [];
 

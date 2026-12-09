@@ -55,14 +55,20 @@ class Setting extends Model
      * Devuelve la configuración del taller. Si la tabla está vacía, la crea con
      * valores por defecto para que la aplicación nunca reciba null.
      */
+    /** Disco donde vive el logotipo (config/archivos.php). */
+    public function logoDisco(): string
+    {
+        return (string) config('archivos.logo', 'public');
+    }
+
     /**
-     * Ruta absoluta del logo subido por el administrador, o null si no existe.
-     * No hay logo por defecto: sin logo, los documentos y las vistas omiten la imagen.
+     * Ruta absoluta del logo solo cuando su disco es local. Con discos remotos devuelve null:
+     * usar logoDataUri() o logoUrl().
      */
     public function logoFilePath(): ?string
     {
-        if ($this->logo_path) {
-            $path = \Illuminate\Support\Facades\Storage::disk('public')->path($this->logo_path);
+        if ($this->logo_path && \App\Support\ArchivoPrivado::esLocal($this->logoDisco())) {
+            $path = \Illuminate\Support\Facades\Storage::disk($this->logoDisco())->path($this->logo_path);
             if (is_file($path)) {
                 return $path;
             }
@@ -71,10 +77,27 @@ class Setting extends Model
         return null;
     }
 
+    /** Data URI del logo para vistas y PDF (máximo 2 MB, solo PNG, JPG o WebP). Null si no hay logo válido. */
+    public function logoDataUri(): ?string
+    {
+        if (! $this->logo_path) {
+            return null;
+        }
+
+        return \App\Support\ArchivoPrivado::datoImagenEn(
+            $this->logoDisco(),
+            $this->logo_path,
+            2 * 1024 * 1024,
+            ['image/jpeg', 'image/png', 'image/webp'],
+        );
+    }
+
     /** Indica si hay un logo subido y accesible. */
     public function hasLogo(): bool
     {
-        return $this->logoFilePath() !== null;
+        return $this->logo_path !== null
+            && $this->logo_path !== ''
+            && \Illuminate\Support\Facades\Storage::disk($this->logoDisco())->exists($this->logo_path);
     }
 
     /** URL del logo para Inertia y vistas, o null si no hay logo. */

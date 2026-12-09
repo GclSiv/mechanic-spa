@@ -40,7 +40,7 @@ class WarningLight extends Model
         // Al borrarlo (sin uso), también se borra su icono personalizado normalizado.
         static::deleted(function (WarningLight $testigo) {
             if ($testigo->custom_icon_path && self::rutaValida($testigo->custom_icon_path)) {
-                Storage::disk('local')->delete($testigo->custom_icon_path);
+                Storage::disk(\App\Support\ArchivoPrivado::disco())->delete($testigo->custom_icon_path);
             }
         });
     }
@@ -58,7 +58,10 @@ class WarningLight extends Model
             return null;
         }
 
-        $disco = Storage::disk('local');
+        $disco = Storage::disk(\App\Support\ArchivoPrivado::disco());
+        if (! \App\Support\ArchivoPrivado::esLocal(\App\Support\ArchivoPrivado::disco())) {
+            return null; // disco remoto: usar fuenteIcono() que entrega el contenido
+        }
 
         return $disco->exists($this->custom_icon_path) ? $disco->path($this->custom_icon_path) : null;
     }
@@ -68,12 +71,32 @@ class WarningLight extends Model
      *  - ['tipo' => 'personalizado', 'ruta' => ...] si hay un icono personalizado válido;
      *  - ['tipo' => 'biblioteca', 'clave' => ...] en cualquier otro caso (con fallback "warning").
      *
-     * @return array{tipo: string, ruta?: string, clave?: string}
+     * @return array{tipo: string, ruta?: string, datos?: string, clave?: string}
      */
     public function fuenteIcono(): array
     {
-        if ($ruta = $this->rutaIconoPersonalizado()) {
-            return ['tipo' => 'personalizado', 'ruta' => $ruta];
+        if (self::rutaValida($this->custom_icon_path)) {
+            $disco = \App\Support\ArchivoPrivado::disco();
+
+            // Validación de contenido igual para cualquier disco (tipo real y tamaño).
+            $datos = \App\Support\ArchivoPrivado::datoImagenEn(
+                $disco,
+                $this->custom_icon_path,
+                \App\Support\IconoPersonalizado::MAX_BYTES,
+                array_keys(\App\Support\IconoPersonalizado::FORMATOS),
+            );
+
+            if ($datos !== null) {
+                // Disco local: contrato histórico con ruta física real (ad8bbe1).
+                if (\App\Support\ArchivoPrivado::esLocal($disco)) {
+                    if ($ruta = $this->rutaIconoPersonalizado()) {
+                        return ['tipo' => 'personalizado', 'ruta' => $ruta];
+                    }
+                } else {
+                    // Disco remoto: no existe ruta física; se entrega el contenido validado como data URI.
+                    return ['tipo' => 'personalizado', 'datos' => $datos];
+                }
+            }
         }
 
         return ['tipo' => 'biblioteca', 'clave' => $this->iconoSeguro()];

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Comisiones\ComisionesPeriodoAction;
 use App\Actions\Quotes\CreateQuoteAction;
 use App\Models\Client;
 use App\Models\Payment;
@@ -171,23 +172,85 @@ class EmpresaDocumentosTest extends TestCase
         }
     }
 
+    /** PNG real generado con GD: el contenido guardado es exactamente el que se compara en el HTML. */
+    private function pngValido(): string
+    {
+        $imagen = imagecreatetruecolor(8, 8);
+        imagefilledrectangle($imagen, 0, 0, 7, 7, imagecolorallocate($imagen, 16, 33, 62));
+        ob_start();
+        imagepng($imagen);
+        $png = (string) ob_get_clean();
+        imagedestroy($imagen);
+
+        return $png;
+    }
+
     public function test_reporte_usa_el_logo_configurado_y_no_taller_png(): void
     {
+        // Fixture con PNG válido: el contenido inválido ("texto") no supera la validación de MIME del logo.
+        $png = $this->pngValido();
         $settings = $this->empresa(['logo_path' => 'logos/test-logo-empresa.png']);
-        $ruta     = storage_path('app/public/logos/test-logo-empresa.png');
+        $ruta = storage_path('app/public/logos/test-logo-empresa.png');
 
         File::ensureDirectoryExists(dirname($ruta));
-        File::put($ruta, 'logo de prueba');
+        File::put($ruta, $png);
 
         try {
             $html = view('pdf.reporte_ingresos', $this->datosReporte($settings))->render();
 
-            // Los separadores dependen del sistema operativo (Windows usa \ y la plantilla puede mezclarlos).
-            $rutaNormalizada = str_replace('\\', '/', $ruta);
-            $htmlNormalizado = str_replace('\\', '/', $html);
-
-            $this->assertStringContainsString($rutaNormalizada, $htmlNormalizado);
+            $this->assertMatchesRegularExpression('#<img src="data:image/png;base64,([^"]+)"#', $html);
+            preg_match('#<img src="data:image/png;base64,([^"]+)"#', $html, $coincidencia);
+            $this->assertSame($png, base64_decode($coincidencia[1]), 'La imagen mostrada no corresponde al logotipo configurado.');
             $this->assertStringNotContainsString('Taller.png', $html);
+        } finally {
+            File::delete($ruta);
+        }
+    }
+
+    public function test_logo_configurado_llega_a_los_seis_consumidores_pdf(): void
+    {
+        $png = $this->pngValido();
+        $ruta = storage_path('app/public/logos/test-logo-consumidores.png');
+        File::ensureDirectoryExists(dirname($ruta));
+        File::put($ruta, $png);
+
+        try {
+            $settings = $this->empresa(['logo_path' => 'logos/test-logo-consumidores.png']);
+            $order = $this->orden();
+            $quote = app(CreateQuoteAction::class)->execute($order);
+            $logo = 'data:image/png;base64,' . base64_encode($png);
+
+            // Mismo contrato que ComisionesController::historial(): filas del historial y totales de ComisionesPeriodoAction::totales().
+            $filasComision = [[
+                'fecha' => '10/11/2026', 'folio' => 'OT-1', 'concepto' => 'Servicio de prueba',
+                'modelo' => ComisionesPeriodoAction::MODELO_FIJA, 'base' => 1000.0, 'tasa' => null, 'importe' => 100.0,
+            ]];
+
+            $documentos = [
+                'pdf.recepcion' => ['recepcion' => $order->recepcion, 'settings' => $settings, 'client' => $order->recepcion->client],
+                'pdf.cotizacion-folio' => ['quote' => $quote->load('items'), 'order' => $order, 'recepcion' => $order->recepcion, 'settings' => $settings],
+                'pdf.cotizacion' => [
+                    'orden' => $order, 'recepcion' => $order->recepcion, 'client' => $order->recepcion->client,
+                    'vehicle' => $order->recepcion->vehicle, 'settings' => $settings,
+                    'subtotal' => 1500, 'iva' => 240, 'tax_rate' => 16, 'total' => 1740,
+                ],
+                'pdf.ticket_pago' => $this->datosTicket($settings),
+                'pdf.reporte_ingresos' => $this->datosReporte($settings),
+                'pdf.comisiones_historial' => [
+                    'mecanico' => (object) ['name' => 'Mecánico de prueba', 'is_active' => true],
+                    'filas' => $filasComision,
+                    'totales' => ComisionesPeriodoAction::totales(collect($filasComision), 10.0),
+                    'periodo' => 'Noviembre 2026',
+                    'emitido' => '10/11/2026 10:00',
+                    'settings' => $settings,
+                ],
+            ];
+
+            foreach ($documentos as $vista => $datos) {
+                $html = view($vista, $datos)->render();
+                $this->assertStringContainsString($logo, $html, "[{$vista}] no muestra el logotipo configurado.");
+                $this->assertStringNotContainsString('Taller.png', $html, "[{$vista}] usa un logotipo sustituto.");
+            }
         } finally {
             File::delete($ruta);
         }
