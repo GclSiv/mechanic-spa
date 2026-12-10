@@ -168,6 +168,7 @@ class RepairOrderController extends Controller
         // Derivado del backend: concepto ya facturado. La pantalla solo necesita el booleano, no el id de cotización.
         $order->items->each(function ($item) {
             $item->setAttribute('autorizado', $item->billed_quote_id !== null);
+            $item->setAttribute('es_refaccion_libre', $item->type === 'part' && $item->part_id === null);
             $item->makeHidden('billed_quote_id');
         });
 
@@ -211,7 +212,11 @@ class RepairOrderController extends Controller
         // Marca y modelo para mostrar (catálogo o texto histórico), sin escribir en la base
         $order->recepcion?->vehicle?->withDisplay();
 
+        // FLUJO-01B: sugerencia de la siguiente etapa, calculada en backend (solo lectura, sin cambiar estado).
+        $flujo = app(\App\Actions\RepairOrders\SugerenciaFlujoAction::class)->desde($order, $isAdmin, $estadoFinanciero);
+
         return Inertia::render('RepairOrders/Show', [
+            'flujo' => $flujo,
             'orden'               => $order,
             'recepcion'           => $order->recepcion,
             'financial_breakdown' => $isAdmin ? $breakdown : null,
@@ -301,7 +306,7 @@ class RepairOrderController extends Controller
         $order->mechanic?->makeHidden(['email', 'phone', 'commission_rate', 'user_id', 'gender_id', 'mechanic_type_id', 'is_active']);
 
         if ($order->relationLoaded('items')) {
-            $order->items->each->makeHidden(['unit_price', 'subtotal']);
+            $order->items->each->makeHidden(['unit_price', 'subtotal', 'quote_item_id', 'order_item_id']);
             $order->items->each->unsetRelation('mechanic');
         }
 
@@ -467,20 +472,27 @@ class RepairOrderController extends Controller
     /**
      * Fase 3: Actualiza el estado de la orden de reparación.
      */
-    public function updateStatus(Request $request, RepairOrder $order, EstadoFinancieroAction $estado)
+    public function updateStatus(Request $request, RepairOrder $order, EstadoFinancieroAction $estado, \App\Actions\RepairOrders\SugerenciaFlujoAction $sugerencia)
     {
         // Regla de dominio: entregado/rechazado no se reabren por el endpoint genérico (ningún rol).
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. Su estado no puede cambiarse desde aquí.');
 
+        // FLUJO-01B: una petición guiada exige estado de origen. Sin él se rechaza; nunca se trata como manual.
+        $guiada = $request->boolean('guiada');
+
         $request->validate([
             'status_id' => 'required|exists:repair_order_statuses,id',
+            'desde_status_id' => $guiada ? 'required|integer' : 'nullable|integer',
+            'guiada' => 'nullable|boolean',
         ]);
 
         $nuevoEstado = RepairOrderStatus::findOrFail($request->status_id);
+        $esAdmin = $request->user()->isAdmin();
+        $miMecanicoId = $request->user()->mechanic?->id;
 
         // El mecánico solo asigna estados operativos y no saca una orden de un estado de cierre.
         // (La pertenencia de la orden ya la verificó el middleware own.order.)
-        if (! $request->user()->isAdmin()) {
+        if (! $esAdmin) {
             abort_unless(
                 in_array($nuevoEstado->slug, RepairOrderStatus::OPERATIVOS_MECANICO, true),
                 403,
@@ -493,23 +505,58 @@ class RepairOrderController extends Controller
             );
         }
 
-        // A2: entregar solo con saldo autorizado en 0 y sin trabajo pendiente de autorizar
-        if ($nuevoEstado->slug === 'entregado') {
-            $financiero = $estado->execute($order);
+        return DB::transaction(function () use ($request, $order, $nuevoEstado, $estado, $sugerencia, $guiada, $esAdmin, $miMecanicoId) {
+            // Bloqueo de la orden y de sus conceptos (orden → concepto, mismo orden que EjecucionConceptoAction).
+            // Las acciones que modifican asignación, ejecución, validación y consumo también bloquean la orden.
+            $vigente = RepairOrder::query()->whereKey($order->id)->lockForUpdate()->with('status')->firstOrFail();
+            $vigente->load(['items' => fn ($q) => $q->lockForUpdate()]);
 
-            if ($financiero['pendiente_autorizacion'] > 0) {
-                return back()->with('error', 'No se puede entregar el vehículo: hay trabajo pendiente de autorización por $' . number_format($financiero['pendiente_autorizacion'], 2) . '.');
+            if (in_array($vigente->status?->slug, RepairOrderStatus::CERRADOS, true)) {
+                return back()->with('error', 'Esta orden está cerrada. Su estado no puede cambiarse desde aquí.');
             }
-            if ($financiero['saldo_autorizado'] > 0) {
-                return back()->with('error', 'No se puede entregar el vehículo: saldo autorizado pendiente de $' . number_format($financiero['saldo_autorizado'], 2) . '.');
+
+            if ($guiada) {
+                if ((int) $request->input('desde_status_id') !== (int) $vigente->status_id) {
+                    return back()->with('error', 'El estado de la orden cambió mientras revisabas la pantalla. Actualiza antes de continuar.');
+                }
+
+                // Autorización sobre la orden VIGENTE: la asignación pudo cambiar después de abrir la pantalla.
+                if (! $esAdmin && ($miMecanicoId === null || (int) $vigente->mechanic_id !== (int) $miMecanicoId)) {
+                    return back()->with('error', 'La orden ya no está asignada a ti. Actualiza la pantalla.');
+                }
+
+                // Recalcula la sugerencia con datos vigentes y exige que el destino solicitado sea exactamente el sugerido.
+                $financiero = $esAdmin ? $estado->execute($vigente) : null;
+                $vigenteSugerencia = $sugerencia->desde($vigente, $esAdmin, $financiero)['sugerencia'];
+
+                $permitido = $vigenteSugerencia !== null
+                    && $vigenteSugerencia['tipo'] === 'cambiar_estado'
+                    && $vigenteSugerencia['puede_ejecutar'] === true
+                    && (int) $vigenteSugerencia['destino_id'] === (int) $nuevoEstado->id;
+
+                if (! $permitido) {
+                    return back()->with('error', 'Las condiciones de la orden cambiaron. Revisa la sugerencia actualizada antes de continuar.');
+                }
             }
-        }
 
-        // Cambiar el estado NO devuelve refacciones al inventario (decisión A1.1): eso será un módulo de movimientos.
-        $order->update(['status_id' => $nuevoEstado->id]);
+            // A2: entregar solo con saldo autorizado en 0 y sin trabajo pendiente de autorizar (manual o guiada).
+            if ($nuevoEstado->slug === 'entregado') {
+                $financiero = $estado->execute($vigente);
 
-        return redirect()->route('repair-orders.show', $order)
-            ->with('success', 'Estado actualizado correctamente.');
+                if ($financiero['pendiente_autorizacion'] > 0) {
+                    return back()->with('error', 'No se puede entregar el vehículo: hay trabajo pendiente de autorización por $' . number_format($financiero['pendiente_autorizacion'], 2) . '.');
+                }
+                if ($financiero['saldo_autorizado'] > 0) {
+                    return back()->with('error', 'No se puede entregar el vehículo: saldo autorizado pendiente de $' . number_format($financiero['saldo_autorizado'], 2) . '.');
+                }
+            }
+
+            // Cambiar el estado NO devuelve refacciones al inventario (decisión A1.1): eso será un módulo de movimientos.
+            $vigente->update(['status_id' => $nuevoEstado->id]);
+
+            return redirect()->route('repair-orders.show', $order)
+                ->with('success', 'Estado actualizado correctamente.');
+        });
     }
 
     /**

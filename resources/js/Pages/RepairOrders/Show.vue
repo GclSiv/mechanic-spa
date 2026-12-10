@@ -14,6 +14,7 @@ import AvancePhotos from '@/Components/AvancePhotos.vue';
 import AppShellLayout from '@/Layouts/AppShellLayout.vue';
 import OrderHeader from '@/Components/UI/OrderHeader.vue';
 import OrderStatusTrack from '@/Components/UI/OrderStatusTrack.vue';
+import FlujoGuiado from '@/Components/Flujo/FlujoGuiado.vue';
 import ContentTabs from '@/Components/UI/ContentTabs.vue';
 import { formatLectura } from '@/Components/Recepciones/recepcionV2.js';
 import SideInfoPanel from '@/Components/UI/SideInfoPanel.vue';
@@ -42,6 +43,7 @@ const props = defineProps({
     // MEC-02B: diagnósticos y solicitudes de refacción de la orden (sin datos financieros para el mecánico).
     diagnosticos: { type: Array, default: () => [] },
     solicitudes_refaccion: { type: Array, default: () => [] },
+    flujo: { type: Object, default: null },
     catalogo_refacciones: { type: Array, default: () => [] },
 });
 
@@ -203,6 +205,19 @@ function cantidadTexto(item) {
     return item.type === 'part' ? String(Math.round(n)) : n.toFixed(2);
 }
 
+// MEC-REF-01B: agrupación visual de conceptos según datos ya calculados en backend (autorizado, type).
+const gruposTrabajo = computed(() => {
+    const items = props.orden.items ?? [];
+    const autorizado = (i) => i.autorizado === true;
+    return [
+        { key: 'trabajos', titulo: t('flujo.autorizadosTitulo'), items: items.filter(i => autorizado(i) && i.type === 'labor') },
+        { key: 'refacciones', titulo: t('flujo.refaccionesTitulo'), items: items.filter(i => autorizado(i) && i.type === 'part') },
+        { key: 'otros', titulo: t('flujo.otrosTitulo'), items: items.filter(i => !(autorizado(i) && (i.type === 'labor' || i.type === 'part'))) },
+    ];
+});
+const hayAutorizados = computed(() => (props.orden.items ?? []).some(i => i.autorizado === true));
+const solicitudesAtencion = computed(() => (props.solicitudes_refaccion ?? []).some(s => ['pendiente', 'en_revision'].includes(s.estado)));
+
 // Permisos de Trabajo: el backend es la autoridad; aquí solo se reflejan sus reglas para no ofrecer acciones que darían 403.
 const puedeAgregarConceptos = computed(() => !props.orden.esta_cerrada);
 function puedeQuitarConcepto(item) {
@@ -306,6 +321,8 @@ function removeItem(itemId) {
             </OrderHeader>
 
             <OrderStatusTrack :slug="orden.status?.slug ?? null" />
+
+            <FlujoGuiado :orden-id="orden.id" :flujo="flujo" />
 
             <ClienteSeguimiento v-if="isAdmin && comunicacion" :comunicacion="comunicacion" />
 
@@ -443,22 +460,23 @@ function removeItem(itemId) {
 
                     <!-- TRABAJO -->
                     <div v-if="tabActiva === 'trabajo'" class="space-y-6">
-                        <SolicitudesRefaccion :orden-id="orden.id" :solicitudes="solicitudes_refaccion" :catalogo="catalogo_refacciones" :is-admin="isAdmin" :cerrada="cerradaOrden" />
-                        <!-- TRABAJO: conceptos operativos de la orden. Permisos y estados vienen del backend; sin cálculos en Vue -->
-                        <section class="rounded-xl border border-line bg-surface p-4 md:p-5">
+                        <!-- MEC-REF-01B: lo autorizado en cotización aparece aquí directamente, sin doble captura. -->
+                        <p v-if="page.props.errors?.item" class="text-ds-caption font-semibold text-red-600">{{ page.props.errors.item }}</p>
+
+                        <section v-for="grupo in gruposTrabajo" :key="grupo.key" class="rounded-xl border border-line bg-surface p-4 md:p-5" :aria-labelledby="`grupo-${grupo.key}`">
                             <header class="mb-2 flex flex-wrap items-center justify-between gap-3">
-                                <h2 class="text-ds-label font-semibold uppercase tracking-wider text-ink-muted">{{ $t('expediente.trabTitulo') }}</h2>
-                                <button v-if="puedeAgregarConceptos && isAdmin" type="button" @click="showModal = true"
+                                <h2 :id="`grupo-${grupo.key}`" class="text-ds-label font-semibold uppercase tracking-wider text-ink-muted">{{ grupo.titulo }}</h2>
+                                <button v-if="grupo.key === 'trabajos' && puedeAgregarConceptos && isAdmin" type="button" @click="showModal = true"
                                     class="ds-focus rounded-lg bg-navy px-4 py-2 text-ds-caption font-semibold text-white transition hover:opacity-90">
                                     {{ $t('cotizacion.agregarConcepto') }}
                                 </button>
                             </header>
 
-                            <p v-if="orden.esta_cerrada" class="mb-3 text-ds-caption text-ink-muted">{{ $t('expediente.trabCerrada') }}</p>
-                            <p v-if="page.props.errors?.item" class="mb-3 text-ds-caption font-semibold text-red-600">{{ page.props.errors.item }}</p>
+                            <p v-if="grupo.key === 'trabajos' && grupo.items.length === 0" class="py-4 text-ds-caption text-ink-muted">{{ $t('flujo.autorizadosVacio') }}</p>
+                            <p v-if="grupo.key === 'refacciones' && grupo.items.length === 0" class="py-4 text-ds-caption text-ink-muted">{{ $t('flujo.refaccionesVacio') }}</p>
 
-                            <ul v-if="orden.items && orden.items.length > 0" class="divide-y divide-line">
-                                <li v-for="item in orden.items" :key="item.id" class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                            <ul v-if="grupo.items.length > 0" class="divide-y divide-line">
+                                <li v-for="item in grupo.items" :key="item.id" class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
                                     <div class="min-w-0 flex-1">
                                         <p class="break-words text-ds-body font-medium text-ink">{{ item.description }}</p>
                                         <p class="text-ds-caption text-ink-muted">
@@ -467,6 +485,16 @@ function removeItem(itemId) {
                                             <span v-if="item.type === 'labor' && item.mechanic"> · {{ item.mechanic.name }}</span>
                                         </p>
                                         <p v-if="item.autorizado" class="mt-1 text-ds-caption font-semibold text-ink-muted">{{ $t('expediente.trabAutorizado') }}</p>
+                                        <p v-else class="mt-1 text-ds-caption font-semibold text-ink-secondary">{{ $t('flujo.noAutorizado') }}</p>
+
+                                        <!-- Refacciones autorizadas: cantidades del backend. Pendiente de consumo no equivale a falta de piezas. -->
+                                        <dl v-if="item.type === 'part' && item.autorizado && item.refacciones && !item.refacciones.error" class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-ds-caption tabular-nums sm:grid-cols-4">
+                                            <div><dt class="text-ink-muted">{{ $t('flujo.autorizada') }}</dt><dd class="font-semibold text-ink">{{ item.refacciones.autorizada }}</dd></div>
+                                            <div><dt class="text-ink-muted">{{ $t('flujo.consumida') }}</dt><dd class="font-semibold text-ink">{{ item.refacciones.consumida }}</dd></div>
+                                            <div><dt class="text-ink-muted">{{ $t('flujo.devuelta') }}</dt><dd class="font-semibold text-ink">{{ item.refacciones.devuelta }}</dd></div>
+                                            <div><dt class="text-ink-muted">{{ $t('flujo.pendienteConsumo') }}</dt><dd class="font-semibold text-ink">{{ item.refacciones.pendiente }}</dd></div>
+                                        </dl>
+                                        <p v-else-if="item.type === 'part' && item.autorizado && item.es_refaccion_libre" class="mt-2 text-ds-caption text-ink-muted">{{ $t('flujo.refaccionLibre') }}</p>
                                     </div>
                                     <div v-if="isAdmin" class="text-right tabular-nums">
                                         <p class="text-ds-caption text-ink-muted">{{ dinero(item.unit_price) }}</p>
@@ -479,11 +507,18 @@ function removeItem(itemId) {
                                     <ConceptoTrabajoAcciones :orden-id="orden.id" :item="item" :is-admin="isAdmin" class="w-full" />
                                 </li>
                             </ul>
-                            <p v-else class="py-8 text-center text-ds-body text-ink-muted">
-                                {{ isAdmin ? (puedeAgregarConceptos ? $t('cotizacion.sinArticulos') : $t('expediente.trabSinConceptos')) : $t('mecanicoUi.trabajoSoloLectura') }}
-                            </p>
                         </section>
 
+                        <p v-if="orden.esta_cerrada" class="text-ds-caption text-ink-muted">{{ $t('expediente.trabCerrada') }}</p>
+
+                        <!-- FLUJO/MEC: solicitudes de refacción adicionales, como acción secundaria. Abierta si hay solicitudes por atender. -->
+                        <details class="rounded-xl border border-line bg-surface p-4 md:p-5" :open="solicitudesAtencion || !hayAutorizados">
+                            <summary class="ds-focus cursor-pointer text-ds-body font-semibold text-ink">{{ hayAutorizados ? $t('flujo.solicitarAdicional') : $t('flujo.solicitarDiagnostico') }}</summary>
+                            <p class="mt-2 text-ds-caption text-ink-muted">{{ hayAutorizados ? $t('flujo.solicitarAdicionalAyuda') : $t('flujo.solicitarDiagnosticoAyuda') }}</p>
+                            <div class="mt-4">
+                                <SolicitudesRefaccion :orden-id="orden.id" :solicitudes="solicitudes_refaccion" :catalogo="catalogo_refacciones" :is-admin="isAdmin" :cerrada="cerradaOrden" />
+                            </div>
+                        </details>
                     </div>
 
                     <!-- COTIZACIONES: solo admin -->

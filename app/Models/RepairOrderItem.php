@@ -41,6 +41,32 @@ class RepairOrderItem extends Model
     public const COMISION_DEVENGADA  = "devengada";
     public const COMISION_NO_APLICABLE = "no_aplicable";
 
+    /**
+     * Trabajo autorizado, terminado, cuya comisión reconocida (capturada al autorizar) aún espera validación.
+     * Misma condición que ValidarTrabajoAction; no consulta el interruptor global de comisiones.
+     */
+    public function requiereValidacionComision(): bool
+    {
+        return $this->type === 'labor'
+            && $this->billed_quote_id !== null
+            && $this->execution_status === self::EJECUCION_TERMINADO
+            && $this->commission_validated_at === null
+            && $this->commission_policy_enabled === true
+            && $this->commission_eligible === true
+            && $this->commission_state === self::COMISION_PENDIENTE;
+    }
+
+    /** Trabajo terminado con política capturada y sin decisión de comisión: la validación no puede resolverse aún. */
+    public function requiereDecisionComision(): bool
+    {
+        return $this->type === 'labor'
+            && $this->billed_quote_id !== null
+            && $this->execution_status === self::EJECUCION_TERMINADO
+            && $this->commission_validated_at === null
+            && $this->commission_policy_enabled === true
+            && $this->commission_eligible === null;
+    }
+
     protected $hidden = [
         'commission_model', 'commission_amount_snapshot', 'commission_eligible', 'commission_policy_enabled',
         'commission_state', 'commission_rule', 'commission_accrued_amount', 'commission_accrued_at',

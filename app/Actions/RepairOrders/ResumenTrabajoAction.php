@@ -55,7 +55,7 @@ final class ResumenTrabajoAction
             if ($esRefaccion && $autorizado) {
                 try {
                     $resumen = $this->consumo->resumen($item);
-                    $refacciones = $resumen + ['disponible' => $esAdmin ? (int) $item->part?->stock : null];
+                    $refacciones = $resumen + ($esAdmin ? ['disponible' => (int) $item->part?->stock] : []);
                     $bloqueo = $this->consumo->motivoBloqueo($orden, $item);
                     $consumoPuede = $esAdmin && ! $cerrada && $bloqueo === null && $resumen['pendiente'] > 0;
                     $devolucionPuede = $esAdmin && ! $cerrada && $bloqueo === null && $resumen['neto'] > 0;
@@ -73,7 +73,7 @@ final class ResumenTrabajoAction
                 'marcar_comision' => $esAdmin && ! $cerrada && $esLabor && $autorizado && ! $validado
                     && $item->commission_state !== RepairOrderItem::COMISION_DEVENGADA,
                 'validar'         => $esAdmin && ! $cerrada && $esLabor && $autorizado && ! $validado
-                    && $estado === RepairOrderItem::EJECUCION_TERMINADO && $politicaActiva,
+                    && $estado === RepairOrderItem::EJECUCION_TERMINADO && ($politicaActiva || $item->commission_policy_enabled === true),
             ]);
         }
     }
