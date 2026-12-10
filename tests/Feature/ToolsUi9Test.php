@@ -69,7 +69,16 @@ class ToolsUi9Test extends TestCase
 
     private function video(string $nombre = 'clip.mp4'): UploadedFile
     {
-        return UploadedFile::fake()->createWithContent($nombre, self::MP4);
+        return $this->archivoReal($nombre, self::MP4);
+    }
+
+    // Archivo temporal con bytes reales: el MIME se detecta por contenido, no por el nombre.
+    private function archivoReal(string $nombre, string $contenido): UploadedFile
+    {
+        $ruta = tempnam(sys_get_temp_dir(), "vid");
+        file_put_contents($ruta, $contenido);
+
+        return new UploadedFile($ruta, $nombre, null, null, true);
     }
 
     private function herramientaConEvidencia(User $admin): Tool
@@ -144,7 +153,7 @@ class ToolsUi9Test extends TestCase
 
         $this->assertSame(ToolMedia::TIPO_VIDEO, ToolMedia::firstOrFail()->media_type);
 
-        $webm = UploadedFile::fake()->createWithContent('clip.webm', self::WEBM);
+        $webm = $this->archivoReal('clip.webm', self::WEBM);
         $this->actingAs($admin)->post(route('tools.media.store', Tool::firstOrFail()), ['evidencia' => $webm])
             ->assertSessionHasNoErrors();
 
@@ -312,7 +321,8 @@ class ToolsUi9Test extends TestCase
     {
         $admin = $this->admin();
         $herramienta = $this->herramientaConEvidencia($admin);
-        $this->actingAs($admin)->post(route('tools.media.store', $herramienta), ['evidencia' => $this->video()]);
+        $this->actingAs($admin)->post(route('tools.media.store', $herramienta), ['evidencia' => $this->video()])
+            ->assertSessionHasNoErrors();
         $video = $herramienta->media()->where('media_type', ToolMedia::TIPO_VIDEO)->firstOrFail();
 
         $respuesta = $this->actingAs($admin)
