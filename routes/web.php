@@ -340,8 +340,12 @@ Route::middleware(['auth'])
         Route::post('/borradores', [\App\Http\Controllers\QuoteDraftController::class, 'store'])->name('borradores.store');
         Route::post('/{quote}/lineas', [\App\Http\Controllers\QuoteDraftController::class, 'agregarLinea'])->name('lineas.store');
         Route::patch('/{quote}/lineas/{linea}', [\App\Http\Controllers\QuoteDraftController::class, 'actualizarLinea'])->name('lineas.update');
+        Route::patch('/{quote}/lineas/{linea}/iva', [\App\Http\Controllers\QuoteDraftController::class, 'cambiarIva'])->name('lineas.iva');
+        // FIX02-B-B02: notas comerciales del borrador (solo administración; el resto de estados las conserva).
+        Route::patch('/{quote}/notas', [\App\Http\Controllers\QuoteDraftController::class, 'actualizarNotas'])->name('notas.update');
         Route::delete('/{quote}/lineas/{linea}', [\App\Http\Controllers\QuoteDraftController::class, 'quitarLinea'])->name('lineas.destroy');
-        Route::delete('/{quote}', [\App\Http\Controllers\QuoteController::class, 'destroy'])->name('destroy');
+        Route::post('/{quote}/corregir', [\App\Http\Controllers\QuoteController::class, 'corregir'])->name('corregir');
+                Route::delete('/{quote}', [\App\Http\Controllers\QuoteController::class, 'destroy'])->name('destroy');
     });
 
 /*

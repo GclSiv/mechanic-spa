@@ -11,11 +11,17 @@ const props = defineProps({
     flujo: { type: Object, default: null },
 });
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const page = usePage();
 const enviando = ref(false);
 
-const estadoNombre = computed(() => props.flujo?.estado_actual?.name ?? '—');
+// R1-02: la etiqueta sale del slug estable (estadoUi). El nombre crudo de la BD solo es respaldo.
+const estadoNombre = computed(() => {
+    const estado = props.flujo?.estado_actual;
+    if (!estado) return '—';
+    if (estado.slug && te(`estadoUi.${estado.slug}`)) return t(`estadoUi.${estado.slug}`);
+    return estado.name ?? '—';
+});
 const sugerencia = computed(() => props.flujo?.sugerencia ?? null);
 const tituloSugerencia = computed(() => (sugerencia.value ? t(`${sugerencia.value.clave}.titulo`) : ''));
 const motivoSugerencia = computed(() => (sugerencia.value ? t(`${sugerencia.value.clave}.motivo`) : ''));

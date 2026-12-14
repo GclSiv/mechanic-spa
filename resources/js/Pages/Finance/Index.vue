@@ -8,7 +8,10 @@ import EmptyState from '@/Components/UI/EmptyState.vue';
 import { Head, Link } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
+
+// FIX02-B-B04: la etiqueta de estado sale del slug traducido (estadoUi); el nombre crudo de BD solo es respaldo.
+const etiquetaEstado = (row) => (row.status_slug && te(`estadoUi.${row.status_slug}`) ? t(`estadoUi.${row.status_slug}`) : (row.status_name ?? '—'));
 
 const props = defineProps({
     cuentasPorCobrar: { type: Array, default: () => [] },
@@ -75,7 +78,7 @@ const dinero = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', curren
                                 <td class="px-4 py-3 font-semibold text-navy">{{ c.folio }}</td>
                                 <td class="px-4 py-3 text-ink">{{ c.cliente }}</td>
                                 <td class="px-4 py-3 text-ink-muted">{{ c.vehiculo }}</td>
-                                <td class="px-4 py-3 text-ink-secondary">{{ c.status_name }}</td>
+                                <td class="px-4 py-3 text-ink-secondary">{{ etiquetaEstado(c) }}</td>
                                 <td class="px-4 py-3 text-right tabular-nums text-ink-secondary">{{ dinero(c.total) }}</td>
                                 <td class="px-4 py-3 text-right tabular-nums text-ink-secondary">{{ dinero(c.pagado) }}</td>
                                 <td class="px-4 py-3 text-right font-semibold tabular-nums text-danger-text">{{ dinero(c.saldo) }}</td>
@@ -123,7 +126,7 @@ const dinero = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', curren
                                 <td class="px-4 py-3" :class="ord.mecanico ? 'text-ink-secondary' : 'text-warning-text'">
                                     {{ ord.mecanico ?? t('finance.sinAsignar') }}
                                 </td>
-                                <td class="px-4 py-3 text-ink-secondary">{{ ord.status_name }}</td>
+                                <td class="px-4 py-3 text-ink-secondary">{{ etiquetaEstado(ord) }}</td>
                                 <td class="px-4 py-3">
                                     <BaseBadge v-if="!ord.autorizado" variant="neutral">{{ t('payments.sinAutorizado') }}</BaseBadge>
                                     <BaseBadge v-else-if="ord.liquidado" variant="success">{{ t('expediente.liquidado') }}</BaseBadge>

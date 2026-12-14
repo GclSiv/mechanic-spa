@@ -49,6 +49,17 @@ class ReporteIngresosTest extends TestCase
         ]);
     }
 
+    /** Mano de obra con IVA incluido: el total del concepto es exactamente el importe indicado. */
+    private function conceptoIncluido(RepairOrder $orden, float $total): void
+    {
+        $item = new RepairOrderItem([
+            'repair_order_id' => $orden->id, 'type' => 'labor', 'description' => 'Trabajo',
+            'quantity' => 1, 'unit_price' => $total, 'subtotal' => $total,
+        ]);
+        $item->iva_adicional = false; // el precio capturado ya incluye IVA
+        $item->save();
+    }
+
     private function concepto(RepairOrder $orden, float $subtotal): void
     {
         RepairOrderItem::create([
@@ -58,10 +69,16 @@ class ReporteIngresosTest extends TestCase
     }
 
     /** Cotización principal aprobada con importe autorizado fijo (snapshot A2). */
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function autorizar(RepairOrder $orden, float $monto, string $kind = Quote::KIND_PRINCIPAL): Quote
     {
         $quote = app(CreateQuoteAction::class)->execute($orden, null, $kind);
-        $quote->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $quote->total, "El motor debe producir el importe autorizado.");
         $quote->approve('presencial', 'Cliente de prueba');
 
         return $quote->fresh();
@@ -90,7 +107,7 @@ class ReporteIngresosTest extends TestCase
     public function test_fin_002_conceptos_no_autorizados_no_cuentan_como_ingreso(): void
     {
         $orden = $this->orden('reparado');
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
         $this->concepto($orden, 500); // técnico, pendiente de autorizar: nunca cobrado
 
@@ -109,7 +126,7 @@ class ReporteIngresosTest extends TestCase
     public function test_fin_002_pago_valido_cuenta_como_ingreso_del_periodo(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 800);
+        $this->conceptoIncluido($orden, 800);
         $this->autorizar($orden, 800);
         $this->pago($orden, 300, Carbon::create(2026, 11, 10, 12), $orden->quotes()->first());
 
@@ -124,7 +141,7 @@ class ReporteIngresosTest extends TestCase
     public function test_fin_002_pago_general_con_quote_id_nulo_cuenta(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 800);
+        $this->conceptoIncluido($orden, 800);
         $this->autorizar($orden, 800);
         $this->pago($orden, 200, Carbon::create(2026, 11, 12, 12)); // quote_id = null
 
@@ -141,7 +158,7 @@ class ReporteIngresosTest extends TestCase
         $this->pago($orden, 500, Carbon::create(2026, 11, 30, 12)); // anticipo sin cotización
 
         // Cotización aprobada en diciembre: no mueve el ingreso de noviembre.
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
 
         $noviembre = $this->ingresos(11, 2026);
@@ -154,7 +171,7 @@ class ReporteIngresosTest extends TestCase
     public function test_fin_002_pago_de_otro_mes_no_entra_al_periodo(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
         $this->pago($orden, 400, Carbon::create(2026, 11, 20, 12), $orden->quotes()->first());
         $this->pago($orden, 600, Carbon::create(2026, 12, 2, 12), $orden->quotes()->first());
@@ -167,7 +184,7 @@ class ReporteIngresosTest extends TestCase
     {
         // Preparación: la orden se cotiza y autoriza abierta; después se marca como entregada.
         $orden = $this->orden();
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
         $orden->update(['status_id' => RepairOrderStatus::firstOrCreate(
             ['slug' => 'entregado'], ['name' => 'entregado', 'color_class' => 'bg-gray-500'],
@@ -182,7 +199,7 @@ class ReporteIngresosTest extends TestCase
     public function test_fin_002_pago_eliminado_no_se_cuenta(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
         $pago = $this->pago($orden, 700, Carbon::create(2026, 11, 5, 12), $orden->quotes()->first());
         $pago->delete();
@@ -193,7 +210,7 @@ class ReporteIngresosTest extends TestCase
     public function test_fin_002_la_suma_corresponde_a_pagos_reales(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 1500);
+        $this->concepto($orden, $this->base(1500));
         $this->autorizar($orden, 1500);
         $this->pago($orden, 500, Carbon::create(2026, 11, 3, 12), $orden->quotes()->first());
         $this->pago($orden, 200, Carbon::create(2026, 11, 9, 12));
@@ -210,7 +227,7 @@ class ReporteIngresosTest extends TestCase
     public function test_el_pdf_se_genera_con_el_periodo_solicitado(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 500);
+        $this->conceptoIncluido($orden, 500);
         $this->autorizar($orden, 500);
         $this->pago($orden, 500, Carbon::create(2026, 11, 14, 12), $orden->quotes()->first());
 
@@ -227,7 +244,7 @@ class ReporteIngresosTest extends TestCase
     {
         $admin = $this->admin();
         $orden = $this->orden();
-        $this->concepto($orden, 1500);
+        $this->concepto($orden, $this->base(1500));
         $this->autorizar($orden, 1500);
 
         $this->actingAs($admin)->post(route('payments.store', $orden), ['amount' => 500, 'payment_method' => 'Cash'])->assertRedirect();

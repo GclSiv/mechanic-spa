@@ -165,6 +165,11 @@ class RepairOrderController extends Controller
             'recepcion.vehicle.vehicleModel',
         ]);
 
+        // COT-05B-FIX07-R2: presentación comercial solo para borradores y solo en administración. No persiste nada.
+        if ($isAdmin) {
+            $order->quotes->each(fn (\App\Models\Quote $q) => $q->setAttribute('presentacion_comercial', $q->presentacionComercial()));
+        }
+
         // Derivado del backend: concepto ya facturado. La pantalla solo necesita el booleano, no el id de cotización.
         $order->items->each(function ($item) {
             $item->setAttribute('autorizado', $item->billed_quote_id !== null);

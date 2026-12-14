@@ -43,6 +43,7 @@ class FinanceController extends Controller
                         ($order->recepcion->vehicle->year ?? '')
                     ),
                     'status_name'  => $order->status->name  ?? '—',
+                    'status_slug'  => $order->status->slug ?? null,
                     'status_color' => $order->status->color_class ?? 'bg-gray-100 text-gray-600',
                     'total'        => $financiero['total_autorizado'],
                     'pagado'       => $financiero['total_pagado'],
@@ -84,6 +85,7 @@ class FinanceController extends Controller
                 ),
                 'mecanico'     => $order->mechanic->name ?? null,
                 'status_name'  => $order->status->name  ?? '—',
+                'status_slug'  => $order->status->slug ?? null,
                 'status_color' => $order->status->color_class ?? 'bg-gray-100 text-gray-600',
                 'saldo'        => $saldo,
                 'pendiente'    => $financiero['pendiente_autorizacion'],

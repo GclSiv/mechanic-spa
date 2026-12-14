@@ -33,10 +33,10 @@ class QuoteLifecycleCot02Test extends TestCase
 
     private function orden(): RepairOrder
     {
-        $client = Client::factory()->create(['phone' => '5551234567']);
+        $client = Client::factory()->create(['phone' => '5551234567', 'first_name' => 'Cliente', 'last_name' => 'de prueba']); // COT-05-QA-VISUAL-FIX01: titular del nombre aceptado
         $vehicle = Vehicle::factory()->create(['client_id' => $client->id]);
         $recepcion = Recepcion::factory()->create(['client_id' => $client->id, 'vehicle_id' => $vehicle->id]);
-        $order = RepairOrder::factory()->create(['recepcion_id' => $recepcion->id, 'tax_rate' => 16]);
+        $order = RepairOrder::factory()->create(['recepcion_id' => $recepcion->id, 'client_id' => $client->id, 'tax_rate' => 16]);
 
         RepairOrderItem::factory()->create([
             'repair_order_id' => $order->id, 'type' => 'labor',

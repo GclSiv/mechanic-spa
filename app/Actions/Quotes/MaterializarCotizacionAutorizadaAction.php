@@ -30,7 +30,8 @@ class MaterializarCotizacionAutorizadaAction
         $politicaActiva = (bool) \App\Models\Setting::current()->generar_comisiones;
 
         // Orden estable por id: los bloqueos se toman siempre en el mismo orden.
-        $lineas = $quote->items()->whereNull('order_item_id')->orderBy('id')->lockForUpdate()->get();
+        // COT-05-QA-VISUAL-FIX01: service se precarga en la misma colección (una sola consulta adicional, sin N+1).
+        $lineas = $quote->items()->whereNull('order_item_id')->with('service')->orderBy('id')->lockForUpdate()->get();
 
         foreach ($lineas as $linea) {
             $concepto = RepairOrderItem::where('quote_item_id', $linea->id)->lockForUpdate()->first();
@@ -59,7 +60,8 @@ class MaterializarCotizacionAutorizadaAction
                     'commission_state' => ($linea->type === 'labor' && $politicaActiva)
                         ? RepairOrderItem::COMISION_PENDIENTE
                         : RepairOrderItem::COMISION_NO_APLICABLE,
-                    'commission_amount_snapshot' => ($linea->type === 'labor' && $linea->service)
+                    'iva_adicional' => $linea->type === 'labor' ? (bool) $linea->iva_adicional : true,
+                                        'commission_amount_snapshot' => ($linea->type === 'labor' && $linea->service)
                         ? round((float) $linea->service->commission_amount, 2)
                         : 0,
                 ])->save();
@@ -89,6 +91,7 @@ class MaterializarCotizacionAutorizadaAction
             && $concepto->description === $linea->description
             && Quote::mismoDecimal($concepto->getRawOriginal('quantity'), $linea->getRawOriginal('quantity'))
             && Quote::mismoDecimal($concepto->getRawOriginal('unit_price'), $linea->getRawOriginal('unit_price'))
+            && (bool) $concepto->iva_adicional === ($linea->type === 'labor' ? (bool) $linea->iva_adicional : true)
             && Quote::mismoDecimal($concepto->getRawOriginal('subtotal'), $linea->getRawOriginal('subtotal'));
 
         if (! $coincide) {

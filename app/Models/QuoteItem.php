@@ -12,10 +12,11 @@ class QuoteItem extends Model
 
     protected $fillable = [
         'quote_id', 'order_item_id', 'part_id', 'service_id', 'type', 'description',
-        'quantity', 'unit_price', 'subtotal',
+        'quantity', 'unit_price', 'subtotal', 'iva_adicional',
     ];
 
     protected $casts = [
+        'iva_adicional' => 'boolean',
         'quantity'   => 'float',
         'unit_price' => 'float',
         'subtotal'   => 'float',

@@ -55,10 +55,16 @@ class FinanceCuentasTest extends TestCase
     }
 
     /** Cotización principal aprobada con importe autorizado fijo (snapshot). */
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function autorizar(RepairOrder $order, float $monto): void
     {
         $quote = app(CreateQuoteAction::class)->execute($order, null, Quote::KIND_PRINCIPAL);
-        $quote->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $quote->total, "El motor debe producir el importe autorizado.");
         $quote->approve('presencial', 'Cliente de prueba');
     }
 
@@ -101,7 +107,7 @@ class FinanceCuentasTest extends TestCase
     public function test_orden_con_saldo_autorizado_pendiente_no_se_marca_como_liquidada(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
 
         $fila = $this->filaReciente($orden);
@@ -113,7 +119,7 @@ class FinanceCuentasTest extends TestCase
     public function test_orden_realmente_liquidada_sigue_marcada_como_liquidada(): void
     {
         $orden = $this->orden();
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
 
         $this->actingAs($this->admin())

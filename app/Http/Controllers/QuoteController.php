@@ -96,6 +96,8 @@ class QuoteController extends Controller
             'order'     => $order,
             'recepcion' => $order->recepcion,
             'settings'  => \App\Models\Setting::current(),
+            'presentacion' => $quote->presentacionComercial(),
+            'admin'        => true,
         ]);
 
         return $pdf->stream('Cotizacion_' . \Illuminate\Support\Str::slug($quote->folio) . '.pdf');
@@ -104,6 +106,19 @@ class QuoteController extends Controller
     /**
      * Elimina un borrador equivocado. Las cotizaciones enviadas o aprobadas no se borran.
      */
+    /**
+     * COT-05A-R1: crea una revisión en borrador de una cotización enviada. La original sigue vigente hasta enviar la revisión.
+     */
+    public function corregir(RepairOrder $order, Quote $quote, \App\Actions\Quotes\CorregirCotizacionAction $action)
+    {
+        abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. Las cotizaciones son de solo lectura.');
+        abort_unless($quote->repair_order_id === $order->id, 404);
+
+        $action->execute($order, $quote);
+
+        return back()->with('success', 'Revisión creada como borrador. La cotización enviada sigue vigente hasta que envíes la revisión.');
+    }
+
     public function destroy(RepairOrder $order, Quote $quote)
     {
         abort_if($order->estaCerrada(), 403, 'Esta orden está cerrada. Las cotizaciones son de solo lectura.');

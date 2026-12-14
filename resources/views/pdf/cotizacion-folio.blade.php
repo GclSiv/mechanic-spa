@@ -19,7 +19,7 @@
         .totals { width: 42%; margin-left: auto; margin-top: 8px; }
         .totals td { padding: 3px 6px; }
         .grand { font-size: 12px; font-weight: bold; color: #10213E; border-top: 2px solid #10213E; }
-        .notes { border: 1px solid #e5e7eb; padding: 8px; margin-top: 10px; min-height: 40px; }
+        .notes { border: 1px solid #e5e7eb; padding: 8px; margin-top: 10px; min-height: 40px; white-space: pre-line; }
         .sign { width: 100%; margin-top: 45px; }
         .sign td { width: 45%; text-align: center; font-size: 9px; }
         .sign .line { border-top: 1px solid #1a1a1a; padding-top: 4px; }
@@ -72,6 +72,13 @@ $logoSrc = $settings->logoDataUri();
         </tr>
     </table>
 
+@php
+    $presentacionVigente = (isset($presentacion) && is_array($presentacion) && ($presentacion['reconciliado'] ?? true)) ? $presentacion : null;
+    $incidenciaAdmin = (isset($admin) && $admin && isset($presentacion) && is_array($presentacion) && ($presentacion['reconciliado'] ?? true) === false) ? $presentacion : null;
+@endphp
+@if($incidenciaAdmin)
+    <div class="notes"><strong>Incidencia de integridad (solo administración):</strong> total persistido ${{ number_format($incidenciaAdmin['total_persistido'], 2) }}, total calculado ${{ number_format($incidenciaAdmin['total_calculado'], 2) }}, diferencia ${{ number_format($incidenciaAdmin['diferencia'], 2) }}. El documento muestra los importes persistidos.</div>
+@endif
     <div class="section">Conceptos</div>
     <table class="items">
         <thead>
@@ -87,7 +94,13 @@ $logoSrc = $settings->logoDataUri();
             @foreach($quote->items as $item)
                 <tr>
                     <td>{{ $item->type === 'labor' ? 'Mano de obra' : 'Refacción' }}</td>
-                    <td>{{ $item->description }}</td>
+                    <td>{{ $item->description }}
+                        @if($item->type === 'labor' && ! $item->iva_adicional)
+                            @if($presentacionVigente)<br><small>Sin IVA adicional. No se agregará IVA al precio</small>
+                            @else<br><small>IVA incluido en el precio</small>
+                            @endif
+                        @endif
+                    </td>
                     <td class="num">{{ \App\Support\Cantidad::texto($item->type, $item->quantity) }}</td>
                     <td class="num">${{ number_format($item->unit_price, 2) }}</td>
                     <td class="num">${{ number_format($item->subtotal, 2) }}</td>
@@ -96,13 +109,23 @@ $logoSrc = $settings->logoDataUri();
         </tbody>
     </table>
 
+    @if($presentacionVigente)
+    <table class="totals">
+        <tr><td>Refacciones</td><td class="num">${{ number_format($presentacionVigente['parts_subtotal'], 2) }}</td></tr>
+        <tr><td>Mano de obra</td><td class="num">${{ number_format($presentacionVigente['labor_subtotal'], 2) }}</td></tr>
+        <tr><td>Subtotal comercial</td><td class="num">${{ number_format($presentacionVigente['subtotal'], 2) }}</td></tr>
+        <tr><td>IVA adicional ({{ rtrim(rtrim(number_format($presentacionVigente['tax_rate'], 2), '0'), '.') }}%)</td><td class="num">${{ number_format($presentacionVigente['tax'], 2) }}</td></tr>
+        <tr class="grand"><td>Total</td><td class="num">${{ number_format($quote->total, 2) }} MXN</td></tr>
+    </table>
+    @else
     <table class="totals">
         <tr><td>Refacciones (sin IVA adicional)</td><td class="num">${{ number_format($quote->parts_subtotal, 2) }}</td></tr>
-        <tr><td>Mano de obra</td><td class="num">${{ number_format($quote->labor_subtotal, 2) }}</td></tr>
+        <tr><td>Mano de obra (base sin IVA)</td><td class="num">${{ number_format($quote->labor_subtotal, 2) }}</td></tr>
         <tr><td>Subtotal</td><td class="num">${{ number_format($quote->subtotal, 2) }}</td></tr>
         <tr><td>IVA ({{ rtrim(rtrim(number_format($quote->tax_rate, 2), '0'), '.') }}%)</td><td class="num">${{ number_format($quote->tax, 2) }}</td></tr>
         <tr class="grand"><td>Total</td><td class="num">${{ number_format($quote->total, 2) }} MXN</td></tr>
     </table>
+    @endif
 
     @if($quote->notes)
         <div class="section">Notas</div>

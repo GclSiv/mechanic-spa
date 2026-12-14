@@ -203,14 +203,14 @@ class PortalMobileFinalTest extends TestCase
     public function test_clasifica_cotizaciones_y_no_expone_borradores(): void
     {
         $orden = $this->orden();
-        $this->cotizacion($orden, Quote::APROBADA, Quote::KIND_PRINCIPAL);
-        $this->cotizacion($orden, Quote::APROBADA, Quote::KIND_ADICIONAL);
-        $this->cotizacion($orden, Quote::ENVIADA);
+        $aprobadaPrincipal = $this->cotizacion($orden, Quote::APROBADA, Quote::KIND_PRINCIPAL);
+        $aprobadaAdicional = $this->cotizacion($orden, Quote::APROBADA, Quote::KIND_ADICIONAL);
+        $noVigente = $this->cotizacion($orden, Quote::ENVIADA);
         $vigente = $this->cotizacion($orden, Quote::ENVIADA);
-        $this->cotizacion($orden, Quote::RECHAZADA);
+        $rechazada = $this->cotizacion($orden, Quote::RECHAZADA);
         // Reemplazada que NUNCA se envió: no debe aparecer en el portal público (QA-COT-02).
         $reemplazadaNuncaEnviada = $this->cotizacion($orden, Quote::REEMPLAZADA);
-        $this->cotizacion($orden, Quote::ENVIADA, Quote::KIND_PRINCIPAL, [
+        $vencida = $this->cotizacion($orden, Quote::ENVIADA, Quote::KIND_PRINCIPAL, [
             'valid_until' => PeriodoNegocio::hoyMas(-1),
         ]);
         $this->cotizacion($orden, Quote::BORRADOR);
@@ -219,21 +219,31 @@ class PortalMobileFinalTest extends TestCase
             ->assertOk()
             ->inertiaProps('quotes');
 
-        // 8 filas creadas: el borrador y la reemplazada nunca enviada quedan fuera -> 6 públicas.
-        $this->assertCount(6, $cotizaciones);
+        // 8 filas creadas: borrador, reemplazada nunca enviada y rechazada quedan fuera -> 5 públicas.
+        $this->assertCount(5, $cotizaciones);
+        $this->assertNotContains($rechazada->id, array_column($cotizaciones, 'id'), 'Una cotización rechazada no aparece en el portal público.');
         $this->assertNotContains($reemplazadaNuncaEnviada->id, array_column($cotizaciones, 'id'), 'Una reemplazada nunca enviada no debe estar en el portal.');
         $this->assertNotContains(Quote::BORRADOR, array_column($cotizaciones, 'status'));
 
         $visibles = array_values(array_filter($cotizaciones, fn (array $q) => $q['bloque'] === 'visible'));
         $historicas = array_values(array_filter($cotizaciones, fn (array $q) => $q['bloque'] === 'historico'));
 
-        $this->assertCount(3, $visibles);
-        $this->assertCount(3, $historicas); // rechazada, enviada no vigente y enviada vencida
-        $this->assertSame($vigente->id, $visibles[0]['id']);
+        // COT-05C: cada enviada NO vencida es visible y decidible por separado (por grupo). Solo la vencida es histórica.
+        $this->assertCount(4, $visibles);
+        $this->assertEqualsCanonicalizing(
+            [$noVigente->id, $vigente->id, $aprobadaPrincipal->id, $aprobadaAdicional->id],
+            array_column($visibles, 'id')
+        );
+        $this->assertCount(1, $historicas);
+        $this->assertSame([$vencida->id], array_column($historicas, 'id'));
+        // Prioridad visual: enviadas vigentes primero (prioridad 0), luego aprobadas principal y adicional.
         $this->assertSame(
-            // Prioridad visual: enviada vigente que requiere decisión primero, luego aprobadas.
-            [Quote::ENVIADA, Quote::APROBADA, Quote::APROBADA],
+            [Quote::ENVIADA, Quote::ENVIADA, Quote::APROBADA, Quote::APROBADA],
             array_column($visibles, 'status')
+        );
+        $this->assertSame(
+            [$aprobadaPrincipal->id, $aprobadaAdicional->id],
+            array_column(array_slice($visibles, 2), 'id')
         );
         foreach ($historicas as $h) {
             $this->assertNotSame($vigente->id, $h['id']);

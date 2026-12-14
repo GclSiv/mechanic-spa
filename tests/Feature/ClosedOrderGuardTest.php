@@ -371,10 +371,10 @@ class ClosedOrderGuardTest extends TestCase
     {
         [$user, $mec] = $this->mechanic();
         $orden = $this->orden('en-reparacion', $mec);
-        $item = $this->concepto($orden, 'part', 300);
+        $item = $this->concepto($orden, 'part', 258.62); // base sin IVA: 258.62 + IVA adicional 16 % = 300
 
         $quote = app(CreateQuoteAction::class)->execute($orden, null, Quote::KIND_PRINCIPAL);
-        $quote->update(['total' => 300]);
+        $this->assertSame(300.0, (float) $quote->total);
         $quote->approve('presencial', 'Cliente de prueba');
         $this->assertNotNull($item->fresh()->billed_quote_id);
 

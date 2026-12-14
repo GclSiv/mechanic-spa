@@ -5,7 +5,6 @@ namespace App\Actions\RepairOrders;
 use App\Models\RepairOrder;
 use App\Models\Setting;
 use App\Support\TaxCalculator;
-use Illuminate\Support\Facades\DB;
 
 class CalculateOrderTotalsAction
 {
@@ -27,27 +26,25 @@ class CalculateOrderTotalsAction
     /**
      * Desglose de subtotal, IVA y total de la orden SIN persistir nada.
      * Es la única fórmula: pantalla, saldo, PDF y exportación deben usar este método.
+     * COT-05B: la mano de obra se evalúa línea por línea según su tratamiento de IVA (iva_adicional).
      */
     public function calcular(RepairOrder $repairOrder): array
     {
-        // 1. Sumas por tipo directamente desde la base de datos
-        $items = $repairOrder->items()
-            ->select('type', DB::raw('SUM(subtotal) as total'))
-            ->groupBy('type')
-            ->pluck('total', 'type');
+        $conceptos = $repairOrder->items()->get(['type', 'subtotal', 'iva_adicional']);
 
-        $partsTotal = (float) ($items['part'] ?? 0);
-        $laborTotal = (float) ($items['labor'] ?? 0);
+        $partsTotal = (float) $conceptos->where('type', 'part')->sum('subtotal');
+        $laborLines = $conceptos->where('type', 'labor')
+            ->map(fn ($c) => ['amount' => (float) $c->subtotal, 'iva_adicional' => (bool) $c->iva_adicional])
+            ->values()
+            ->all();
 
-        // 2. La tasa queda fijada en la orden. Si aún no tiene, toma la configuración vigente.
-        //    Así un cambio futuro en settings no altera cotizaciones anteriores.
-        //    Regla compartida con el lector en lote: TaxCalculator::resolveRate.
+        // La tasa queda fijada en la orden. Si aún no tiene, toma la configuración vigente.
+        // Regla compartida con el lector en lote: TaxCalculator::resolveRate.
         $rate = TaxCalculator::resolveRate(
             $repairOrder->tax_rate !== null ? (float) $repairOrder->tax_rate : null,
             $repairOrder->tax_rate === null ? (float) Setting::current()->iva : null,
         );
 
-        // 3. Desglose fiscal (IVA general 16% o zona fronteriza 8% sobre todo el concepto)
-        return TaxCalculator::compute($partsTotal, $laborTotal, $rate);
+        return TaxCalculator::desglose($partsTotal, $laborLines, $rate);
     }
 }

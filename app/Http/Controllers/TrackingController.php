@@ -34,6 +34,7 @@ class TrackingController extends Controller
         $quote     = $order->currentQuote();
         $slug      = $order->status?->slug;
         $settings  = Setting::current();
+        $cotizacionesPublicas = $this->cotizacionesPublicas($order, $token, $order->estaCerrada());
 
         // Cifras autorizadas: lo que el cliente ya aprobó, lo pagado y su saldo
         $financiero = $estado->execute($order);
@@ -121,7 +122,6 @@ class TrackingController extends Controller
             ],
             'pendientes'         => $pendientes,
             'financiero'         => ['total' => $total, 'pagado' => $pagado, 'saldo' => $saldo],
-            'pendiente_autorizacion' => $financiero['pendiente_autorizacion'],
             'ultima_actualizacion' => optional($order->updated_at)->format('d/m/Y H:i'),
             'avance_fotos' => $order->avancePhotos->map(fn ($f) => [
                 'id'    => $f->id,
@@ -129,8 +129,9 @@ class TrackingController extends Controller
                 'fecha' => optional($f->created_at)->format('d/m/Y'),
                 'url'   => route('tracking.avance.photo', ['token' => $token, 'photo' => $f->id]),
             ])->values(),
-            'quotes' => $this->cotizacionesPublicas($order, $token, $cerrada),
-            'current_quote_id' => $quote?->id,
+            'quotes' => $cotizacionesPublicas,
+            // COT-05-VISUAL-FIX02-A: solo se expone una cotización de la proyección pública; nunca borradores ni rechazadas.
+            'current_quote_id' => $quote !== null && $cotizacionesPublicas->contains('id', $quote->id) ? $quote->id : null,
             'cita' => $this->citaReciente($order, $vehicle),
             'recordatorios' => $this->recordatoriosVehiculo($vehicle),
             'token' => $token,
@@ -152,6 +153,8 @@ class TrackingController extends Controller
         // Un borrador nunca se muestra al cliente, ni una reemplazada que nunca se envió
         abort_if($quote->status === Quote::BORRADOR, 404);
         abort_if($quote->status === Quote::REEMPLAZADA && $quote->sent_at === null, 404);
+        // COT-05A: una cotización rechazada por el dueño ya no se muestra en el enlace público, tampoco su PDF.
+        abort_if($quote->status === Quote::RECHAZADA, 404);
 
         $quote->load('items');
         $settings = Setting::current();
@@ -161,6 +164,7 @@ class TrackingController extends Controller
             'order'     => $order,
             'recepcion' => $order->recepcion,
             'settings'  => $settings,
+            'presentacion' => $this->presentacionPublica($quote),
         ]);
 
         return $pdf->stream('Cotizacion_' . Str::slug($quote->folio) . '.pdf');
@@ -243,7 +247,8 @@ class TrackingController extends Controller
             return back()->withErrors(['quote' => $e->validator->errors()->first('status')]);
         }
 
-        return back()->with('success', 'Cotización rechazada. El taller te contactará.');
+        // COT-05-VISUAL-FIX02-A: confirmación neutral; informa solo que la respuesta quedó registrada.
+        return back()->with('success', 'Tu respuesta fue registrada. El taller te contactará.');
     }
 
     /**
@@ -323,6 +328,8 @@ class TrackingController extends Controller
         // Un borrador nunca es público. Una reemplazada solo es pública si llegó a enviarse al cliente.
         $cotizaciones = $order->quotes()
             ->where('status', '!=', Quote::BORRADOR)
+            // COT-05A: las rechazadas por el dueño desaparecen del enlace público (el historial administrativo no usa esta consulta).
+            ->where('status', '!=', Quote::RECHAZADA)
             ->where(fn ($q) => $q->where('status', '!=', Quote::REEMPLAZADA)->orWhereNotNull('sent_at'))
             ->with('items')
             ->get();
@@ -332,11 +339,17 @@ class TrackingController extends Controller
             ->sortByDesc('id')
             ->first();
 
-        return $cotizaciones->map(function (Quote $q) use ($token, $cerrada, $enviadaVigente) {
+        // COT-05C: cada presupuesto enviado y vigente es visible y decidible por separado.
+        $enviadasVigentes = $cotizaciones
+            ->filter(fn (Quote $q) => $q->status === Quote::ENVIADA && ! $q->isExpired())
+            ->pluck('id')
+            ->all();
+
+        return $cotizaciones->map(function (Quote $q) use ($token, $cerrada, $enviadaVigente, $enviadasVigentes) {
             $resumen = $this->quoteSummary($q, $token, $cerrada);
             $visible = $q->status === Quote::APROBADA
-                || ($enviadaVigente !== null && $q->id === $enviadaVigente->id);
-            $esEnviadaVigente = $enviadaVigente !== null && $q->id === $enviadaVigente->id;
+                || in_array($q->id, $enviadasVigentes, true);
+            $esEnviadaVigente = in_array($q->id, $enviadasVigentes, true);
             $resumen['bloque'] = $visible ? 'visible' : 'historico';
             // Prioridad visual determinista: 0 enviada vigente, 1 aprobada principal, 2 aprobada adicional, 3 historica.
             $resumen['prioridad'] = match (true) {
@@ -348,6 +361,18 @@ class TrackingController extends Controller
 
             return $resumen;
         })->sortBy([['prioridad', 'asc'], ['id', 'asc']])->values();
+    }
+
+    /** COT-05B-FIX07-R3: presentación comercial para el cliente. Solo importes; nunca el diagnóstico de integridad. */
+    private function presentacionPublica(Quote $quote): ?array
+    {
+        $presentacion = $quote->presentacionComercial();
+
+        if ($presentacion === null || ! $presentacion['reconciliado']) {
+            return null;
+        }
+
+        return array_intersect_key($presentacion, array_flip(['parts_subtotal', 'labor_subtotal', 'subtotal', 'tax_rate', 'tax', 'total']));
     }
 
     private function quoteSummary(Quote $quote, string $token, bool $cerrada): array
@@ -380,7 +405,9 @@ class TrackingController extends Controller
                 'quantity'    => $i->quantity,
                 'unit_price'  => $i->unit_price,
                 'subtotal'    => $i->subtotal,
+                'iva_adicional' => (bool) $i->iva_adicional,
             ])->values(),
+            'presentacion_comercial' => $this->presentacionPublica($quote),
             'pdf_url'     => route('tracking.quote.pdf', ['token' => $token, 'quote' => $quote->id]),
         ];
     }

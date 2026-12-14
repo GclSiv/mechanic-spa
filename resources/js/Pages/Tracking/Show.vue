@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue';
 import TarjetaCotizacion from '@/Components/Tracking/TarjetaCotizacion.vue';
-import { router } from '@inertiajs/vue3';
+import { router, usePage, usePoll } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
@@ -74,6 +74,20 @@ function enviarCita() {
 
 // Estado local de aceptar/rechazar por cotización (solo en pantalla)
 const decision = reactive({});
+// COT-05A: confirmación inmediata tras aceptar o rechazar (texto del servidor en flash).
+const confirmacion = ref('');
+
+// FIX-01 (COT-05A-R1): actualización silenciosa de cotizaciones. Solo recarga las propiedades dependientes
+// de cotizaciones y no se lanza mientras una decisión o solicitud de cita está enviándose.
+const COTIZACION_PROPS = ['orden', 'quotes', 'current_quote_id', 'financiero'];
+const hayEnvioEnCurso = () => Object.values(decision).some((d) => d?.enviando) || modalCita.enviando;
+// Inertia pausa el sondeo cuando la pestaña no está visible y lo detiene al desmontar la página.
+usePoll(15000, {
+    only: COTIZACION_PROPS,
+    preserveScroll: true,
+    preserveState: true,
+    onBefore: () => !hayEnvioEnCurso(),
+});
 function estado(id) {
     if (!decision[id]) {
         decision[id] = { rechazando: false, nombre: '', acepto: false, motivo: '', enviando: false, error: '' };
@@ -91,6 +105,7 @@ function enviar(q, tipo) {
     const ruta = tipo === 'aceptar' ? 'tracking.quote.accept' : 'tracking.quote.reject';
     router.post(route(ruta, { token: props.token, quote: q.id }), datos, {
         preserveScroll: true,
+        onSuccess: () => { confirmacion.value = usePage().props.flash?.success ?? ''; },
         onError: (errores) => { e.error = Object.values(errores)[0] ?? 'No se pudo completar la acción.'; },
         onFinish: () => { e.enviando = false; },
     });
@@ -219,6 +234,8 @@ const cotizacionesHistoricas = computed(() => (props.quotes ?? []).filter((q) =>
             <section>
                 <h2 class="text-sm font-bold uppercase text-gray-500 mb-3">{{ $t('seguimiento.cotizaciones') }}</h2>
                 <p v-if="orden?.cerrada" class="text-sm text-gray-600 bg-white rounded-xl border border-gray-200 p-4 mb-4">{{ $t('seguimiento.cerradaReferencia') }}</p>
+
+                <p v-if="confirmacion" role="status" class="mb-4 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-bold text-green-800">{{ confirmacion }}</p>
 
                 <p v-if="!quotes?.length" class="text-sm text-gray-400 bg-white rounded-xl border border-dashed border-gray-300 p-6 text-center">
                     {{ $t('seguimiento.sinCotizaciones') }}

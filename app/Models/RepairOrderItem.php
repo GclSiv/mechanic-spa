@@ -77,6 +77,7 @@ class RepairOrderItem extends Model
     // Refacciones: enteras (validado en addItem). Mano de obra: fraccionaria (p. ej. 1.50 h).
     protected $casts = [
         'quantity' => 'decimal:2',
+        'iva_adicional' => 'boolean',
         'execution_started_at' => 'datetime',
         'execution_finished_at' => 'datetime',
         'commission_accrued_at' => 'datetime',

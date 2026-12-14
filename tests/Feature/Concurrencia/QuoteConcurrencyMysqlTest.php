@@ -12,6 +12,7 @@ use App\Models\RepairOrder;
 use App\Models\RepairOrderItem;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -105,19 +106,23 @@ class QuoteConcurrencyMysqlTest extends TestCase
      * @param  array<int, array<int, mixed>>  $trabajos  [accion, ...argumentos]
      * @return array<int, array<string, mixed>>
      */
-    private function competir(array $trabajos): array
+    private function competir(array $trabajos, array $ausenciasPermitidas = []): array
     {
         $dir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'cot02c-'.bin2hex(random_bytes(6));
         mkdir($dir);
         $barrera = $dir.DIRECTORY_SEPARATOR.'barrera';
-        $listo = $dir.DIRECTORY_SEPARATOR.'listo';
 
         $procesos = [];
+        $bases = [];
 
         try {
-            foreach ($trabajos as $trabajo) {
+            // COT-QA-FINAL-FIX05-R1: cada worker tiene su propia ruta base de preparación y conexión (listo-<i>);
+            // todos comparten la misma barrera de liberación. Ningún fichero de señal o conexión se comparte.
+            foreach ($trabajos as $i => $trabajo) {
+                $base = $dir.DIRECTORY_SEPARATOR.'listo-'.$i;
+                $bases[$i] = $base;
                 $p = new Process(array_merge(
-                    [PHP_BINARY, base_path('tests/Concurrencia/worker.php'), $trabajo[0], $barrera, $listo],
+                    [PHP_BINARY, base_path('tests/Concurrencia/worker.php'), $trabajo[0], $barrera, $base],
                     array_map('strval', array_slice($trabajo, 1)),
                 ));
                 $p->setTimeout(60);
@@ -125,23 +130,17 @@ class QuoteConcurrencyMysqlTest extends TestCase
                 $procesos[] = $p;
             }
 
-            $limite = microtime(true) + 30;
-            while (count(glob($listo.'.*') ?: []) < count($trabajos) && microtime(true) < $limite) {
-                usleep(20000);
-            }
-            $this->assertCount(count($trabajos), glob($listo.'.*') ?: [], 'Los procesos hijos no arrancaron a tiempo.');
+            // Solo se libera la barrera cuando cada worker tiene su señal y sigue vivo.
+            $this->esperarPreparacionesCompetencia($procesos, $bases, $trabajos);
 
             touch($barrera);
 
             $resultados = [];
-            foreach ($procesos as $p) {
-                $p->wait();
-                $lineas = array_values(array_filter(explode("\n", trim($p->getOutput()))));
-                $ultima = end($lineas) ?: '';
-                $resultados[] = json_decode($ultima, true) ?? [
-                    'ok' => false, 'error' => 'salida_no_valida', 'stderr' => trim($p->getErrorOutput()),
-                ];
+            foreach ($procesos as $i => $p) {
+                $resultados[] = $this->resultadoWorker($p, $trabajos[$i][0]);
             }
+
+            $this->afirmarResultadosPermitidos($resultados, $ausenciasPermitidas);
 
             return $resultados;
         } finally {
@@ -155,6 +154,51 @@ class QuoteConcurrencyMysqlTest extends TestCase
             }
             @rmdir($dir);
         }
+    }
+
+    public function test_aprobacion_original_y_envio_de_revision_simultaneos_dejan_estado_consistente(): void
+    {
+        $order = $this->orden();
+        $origen = $this->enviada($order);
+        $revision = app(\App\Actions\Quotes\CorregirCotizacionAction::class)->execute($order, $origen);
+
+        $resultados = $this->competir([
+            ['approve', $origen->id, 'Cliente de prueba'],
+            ['send', $order->id, $revision->id],
+        ]);
+
+        $this->assertSame(1, $this->exitosos($resultados), 'Solo una de las dos operaciones puede ser efectiva.');
+
+        $origen = $origen->fresh();
+        $revision = $revision->fresh();
+        if ($resultados[0]['ok']) {
+            $this->assertSame(Quote::APROBADA, $origen->status);
+            $this->assertSame(Quote::REEMPLAZADA, $revision->status);
+        } else {
+            $this->assertSame(Quote::REEMPLAZADA, $origen->status);
+            $this->assertSame(Quote::ENVIADA, $revision->status);
+        }
+    }
+
+    public function test_creacion_simultanea_de_presupuestos_independientes_no_pierde_ninguno(): void
+    {
+        $order = $this->orden();
+
+        $resultados = $this->competir([
+            ['crear_independiente', $order->id],
+            ['crear_independiente', $order->id],
+        ]);
+
+        $this->assertSame(2, $this->exitosos($resultados), 'Ambos presupuestos independientes deben crearse.');
+
+        $borradores = Quote::where('repair_order_id', $order->id)
+            ->where('kind', Quote::KIND_ADICIONAL)
+            ->where('status', Quote::BORRADOR)
+            ->get();
+
+        $this->assertCount(2, $borradores, 'Ningún borrador debe reemplazar al otro.');
+        $this->assertCount(2, $borradores->pluck('grupo_cotizacion')->unique(), 'Cada presupuesto con su propio grupo.');
+        $this->assertCount(2, $borradores->pluck('version')->unique(), 'Versiones únicas por orden y tipo.');
     }
 
     private function enviada(RepairOrder $order): Quote
@@ -224,22 +268,42 @@ class QuoteConcurrencyMysqlTest extends TestCase
     {
         $order = $this->orden();
         $borrador = app(\App\Actions\Quotes\CreateQuoteAction::class)->execute($order);
+        $this->assertSame(Quote::BORRADOR, $borrador->status, 'Fixture: el borrador debe existir en BORRADOR antes de la competencia.');
+        $this->assertSame($order->id, (int) $borrador->repair_order_id, 'Fixture: el borrador pertenece a la orden del escenario.');
 
+        // COT-QA-FINAL-FIX05-R2: la ausencia de Quote solo se tolera para send frente a destroy.
         $resultados = $this->competir([
             ['send', $order->id, $borrador->id],
             ['destroy', $order->id, $borrador->id],
-        ]);
+        ], ['send' => Quote::class]);
 
+        [$envio, $eliminacion] = $resultados;
         $this->assertSame(1, $this->exitosos($resultados), 'Solo envío o eliminación debe ser efectivo.');
 
         $existe = Quote::find($borrador->id);
-        if ($resultados[0]['ok']) {
+
+        if ($envio['tipo'] === 'exito') {
+            // Escenario A: envío efectivo; la eliminación debe rechazarse por validación y la cotización queda enviada.
+            $this->assertSame('rechazo_validacion', $eliminacion['tipo'], 'Escenario A: la eliminación debe rechazarse por validación.');
             $this->assertNotNull($existe);
             $this->assertSame(Quote::ENVIADA, $existe->status);
             $this->assertNotNull($existe->sent_at);
-        } else {
-            $this->assertNull($existe, 'Si el envío falla, el borrador eliminado no debe reaparecer.');
+
+            return;
         }
+
+        // Escenario B: eliminación efectiva; el envío pierde por ausencia legítima de la misma cotización o por validación.
+        $this->assertSame('exito', $eliminacion['tipo'], 'Escenario B: la eliminación debe ser la operación efectiva.');
+        $this->assertContains($envio['tipo'], ['modelo_ausente', 'rechazo_validacion'], 'Escenario B: el envío solo puede perder por ausencia o validación.');
+
+        if ($envio['tipo'] === 'modelo_ausente') {
+            $this->assertSame(Quote::class, $envio['modelo'], 'La ausencia debe corresponder a una cotización.');
+            if ($envio['ids'] !== []) {
+                $this->assertContains((string) $borrador->id, $envio['ids'], 'La ausencia debe referirse al mismo borrador.');
+            }
+        }
+
+        $this->assertNull($existe, 'Escenario B: la cotización eliminada no debe existir al finalizar.');
     }
 
     public function test_creacion_simultanea_de_versiones_deja_un_unico_borrador_y_versiones_unicas(): void
@@ -293,11 +357,8 @@ class QuoteConcurrencyMysqlTest extends TestCase
     {
         $order = $this->orden();
         $q = app(\App\Actions\Quotes\CreateQuoteAction::class)->execute($order, null, Quote::KIND_PRINCIPAL, true);
-        $linea = new QuoteItem();
-        $linea->forceFill([
-            'quote_id' => $q->id, 'type' => 'labor', 'description' => 'Frenos',
-            'quantity' => 1, 'unit_price' => 600, 'subtotal' => 600,
-        ])->save();
+        $linea = $this->lineaComercial($q, 'Frenos', 600);
+        $this->assertPresentacionConsistente($q, 696.00);
         $q->markSent();
         $conceptosAntes = RepairOrderItem::where('repair_order_id', $order->id)->count();
         $movimientosAntes = \App\Models\StockMovement::count();
@@ -321,5 +382,514 @@ class QuoteConcurrencyMysqlTest extends TestCase
         $this->assertSame(Quote::APROBADA, $ganadora->status);
         $total = app(EstadoFinancieroAction::class)->execute($order->fresh())['total_autorizado'];
         $this->assertEquals(round((float) $ganadora->total, 2), round((float) $total, 2), 'El total autorizado se reconoce una sola vez.');
+    }
+
+    /**
+     * R2 FIX-04 (1): dos presupuestos independientes con conceptos distintos se autorizan a la vez; ambos tienen éxito.
+     */
+    public function test_dos_independientes_con_conceptos_distintos_se_autorizan_simultaneamente(): void
+    {
+        $order = $this->orden();
+        $a = $this->independienteConLinea($order, 'Frenos', 600);
+        $b = $this->independienteConLinea($order, 'Afinación', 900);
+
+        $resultados = $this->competir([
+            ['approve', $a->id, 'Cliente A'],
+            ['approve', $b->id, 'Cliente B'],
+        ]);
+
+        $this->assertSame(2, $this->exitosos($resultados), 'Ambos presupuestos independientes deben autorizarse.');
+        $this->assertSame(Quote::APROBADA, $a->fresh()->status);
+        $this->assertSame(Quote::APROBADA, $b->fresh()->status);
+
+        $sumaAprobadas = round((float) $a->fresh()->total + (float) $b->fresh()->total, 2);
+        $total = app(EstadoFinancieroAction::class)->execute($order->fresh())['total_autorizado'];
+        $this->assertEquals($sumaAprobadas, round((float) $total, 2), 'El total autorizado suma ambos presupuestos una sola vez.');
+    }
+
+    /**
+     * R2 FIX-04 (2): dos presupuestos con el mismo order_item_id compiten; solo uno puede facturarlo.
+     */
+    public function test_dos_presupuestos_con_el_mismo_concepto_de_orden_solo_uno_lo_autoriza(): void
+    {
+        $order = $this->orden();
+        $concepto = RepairOrderItem::where('repair_order_id', $order->id)->firstOrFail();
+        $a = $this->independienteConLinea($order, 'Concepto compartido', 1000, $concepto->id);
+        $b = $this->independienteConLinea($order, 'Concepto compartido', 1000, $concepto->id);
+
+        $resultados = $this->competir([
+            ['approve', $a->id, 'Cliente A'],
+            ['approve', $b->id, 'Cliente B'],
+        ]);
+
+        $this->assertSame(1, $this->exitosos($resultados), 'Solo un presupuesto puede facturar el concepto.');
+        $ganadora = $a->fresh()->status === Quote::APROBADA ? $a : $b;
+        $this->assertSame(Quote::APROBADA, $ganadora->fresh()->status);
+        $this->assertSame((int) $ganadora->id, (int) $concepto->fresh()->billed_quote_id, 'El concepto queda facturado una sola vez.');
+    }
+
+    /**
+     * R2 FIX-04 (3): enviar un presupuesto mientras se autoriza otro independiente no produce reemplazos cruzados.
+     */
+    public function test_envio_de_un_independiente_durante_autorizacion_de_otro_no_hay_reemplazos_cruzados(): void
+    {
+        $order = $this->orden();
+        $a = $this->independienteConLinea($order, 'Frenos', 600);
+        $b = $this->independienteConLinea($order, 'Afinación', 900, null, false);
+
+        $resultados = $this->competir([
+            ['approve', $a->id, 'Cliente A'],
+            ['send', $order->id, $b->id],
+        ]);
+
+        $this->assertSame(2, $this->exitosos($resultados), 'Ambas operaciones son independientes y deben completarse.');
+        $this->assertSame(Quote::APROBADA, $a->fresh()->status);
+        $this->assertSame(Quote::ENVIADA, $b->fresh()->status);
+    }
+
+    /**
+     * R2 FIX-04 (4): aceptar la original independiente frente al envío de su revisión deja solo una transición compatible.
+     */
+    public function test_aceptacion_de_original_independiente_frente_a_envio_de_revision_es_compatible(): void
+    {
+        $order = $this->orden();
+        $origen = $this->independienteConLinea($order, 'Frenos', 600);
+        $revision = app(\App\Actions\Quotes\CorregirCotizacionAction::class)->execute($order, $origen->fresh());
+
+        $resultados = $this->competir([
+            ['approve', $origen->id, 'Cliente de prueba'],
+            ['send', $order->id, $revision->id],
+        ]);
+
+        $this->assertSame(1, $this->exitosos($resultados), 'Solo una transición puede ser efectiva.');
+        $origen = $origen->fresh();
+        $revision = $revision->fresh();
+        if ($resultados[0]['ok']) {
+            $this->assertSame(Quote::APROBADA, $origen->status);
+            $this->assertSame(Quote::REEMPLAZADA, $revision->status);
+        } else {
+            $this->assertSame(Quote::REEMPLAZADA, $origen->status);
+            $this->assertSame(Quote::ENVIADA, $revision->status);
+        }
+    }
+
+    /**
+     * Presupuesto independiente en borrador con una línea de mano de obra (vinculada o libre).
+     */
+    private function independienteConLinea(RepairOrder $order, string $descripcion, float $precio, ?int $conceptoId = null, bool $enviar = true): Quote
+    {
+        $q = app(\App\Actions\Quotes\CreateQuoteAction::class)->execute($order, null, Quote::KIND_ADICIONAL, true, (string) \Illuminate\Support\Str::uuid());
+        $this->lineaComercial($q, $descripcion, $precio, $conceptoId);
+        if ($enviar) {
+            // Mano de obra con IVA adicional: el total esperado es precio + IVA sobre el precio (16 %).
+            $this->assertPresentacionConsistente($q, round($precio * 1.16, 2));
+            $q->markSent();
+        }
+
+        return $q->fresh();
+    }
+
+    /**
+     * COT-QA-FINAL-FIX05-A: línea de mano de obra creada por el flujo real de borrador (EditarBorradorCotizacionAction),
+     * que recalcula cabecera, IVA y total con el motor fiscal. Si la prueba necesita vincularla a un concepto de la orden,
+     * solo se fija order_item_id: el importe lo calcula el motor y no se modifica a mano.
+     */
+    private function lineaComercial(Quote $q, string $descripcion, float $precio, ?int $conceptoId = null): QuoteItem
+    {
+        $linea = app(\App\Actions\Quotes\EditarBorradorCotizacionAction::class)->agregar($q, [
+            'type' => 'labor', 'description' => $descripcion,
+            'quantity' => 1, 'unit_price' => $precio, 'iva_adicional' => true,
+        ]);
+
+        if ($conceptoId !== null) {
+            $linea->forceFill(['order_item_id' => $conceptoId])->save();
+        }
+
+        return $linea->refresh();
+    }
+
+    /**
+     * COT-QA-FINAL-FIX05-A: comprueba, antes de markSent(), que la fixture es comercialmente consistente. Así una fixture
+     * inconsistente se identifica aquí y no como fallo de la competencia entre procesos. No debilita la protección:
+     * markSent() y verificarIntegridadComercial() siguen ejecutándose.
+     */
+    private function assertPresentacionConsistente(Quote $q, float $totalEsperado): void
+    {
+        $q->refresh();
+        $q->unsetRelation('items');
+
+        $presentacion = $q->presentacionComercial();
+        $this->assertNotNull($presentacion, 'Fixture: la cotización debe tener huella V3.');
+        $this->assertTrue(
+            $presentacion['reconciliado'],
+            sprintf('Fixture comercialmente inconsistente antes de markSent: persistido %s, calculado %s.', $presentacion['total_persistido'], $presentacion['total_calculado']),
+        );
+        $this->assertEqualsWithDelta($totalEsperado, (float) $q->total, 0.005, 'Total persistido distinto del esperado para la fixture.');
+    }
+
+    /**
+     * COT-QA-FINAL-FIX05-R1: cada worker tiene su ruta base "listo-<i>". Se espera a que cada base contenga exactamente
+     * una señal "<base>.<pid>", con el PID real publicado por el worker (getmypid()). No se usa Process::getPid(), que en
+     * Windows no coincide con el PID del proceso PHP. Un worker que termina antes de su señal, o antes de la barrera,
+     * falla al instante con su diagnóstico.
+     *
+     * @param  array<int, Process>  $procesos
+     * @param  array<int, string>  $bases
+     * @param  array<int, array<int, mixed>>  $trabajos
+     */
+    private function esperarPreparacionesCompetencia(array $procesos, array $bases, array $trabajos): void
+    {
+        $limite = microtime(true) + 30;
+
+        while (true) {
+            $faltan = [];
+            foreach ($bases as $i => $base) {
+                $senales = $this->senalesDePreparacion($base);
+                if (count($senales) > 1) {
+                    $this->fail(sprintf(
+                        "El worker %d (acción %s) publicó más de una señal en su ruta base.\n%s",
+                        $i, $trabajos[$i][0], $this->diagnosticoWorker($i, $procesos[$i], $trabajos[$i][0], $base),
+                    ));
+                }
+                if ($senales === []) {
+                    $faltan[] = $i;
+                }
+            }
+
+            if ($faltan === []) {
+                break;
+            }
+
+            foreach ($faltan as $i) {
+                if (! $procesos[$i]->isRunning() && $this->senalesDePreparacion($bases[$i]) === []) {
+                    $this->fail(sprintf(
+                        "El worker %d (acción %s) terminó antes de publicar su preparación.\n%s",
+                        $i, $trabajos[$i][0], $this->diagnosticoWorker($i, $procesos[$i], $trabajos[$i][0], $bases[$i]),
+                    ));
+                }
+            }
+
+            if (microtime(true) >= $limite) {
+                $detalle = array_map(
+                    fn (int $i) => $this->diagnosticoWorker($i, $procesos[$i], $trabajos[$i][0], $bases[$i]),
+                    $faltan,
+                );
+                $this->fail("Los procesos hijos no arrancaron a tiempo; faltan señales de los workers ".implode(', ', $faltan).".\n".implode("\n", $detalle));
+            }
+
+            usleep(20000);
+        }
+
+        // Barrera: ningún worker puede haber terminado después de publicar su señal y antes de liberar la barrera.
+        foreach ($procesos as $i => $p) {
+            if (! $p->isRunning()) {
+                $this->fail(sprintf(
+                    "El worker %d (acción %s) terminó antes de liberar la barrera.\n%s",
+                    $i, $trabajos[$i][0], $this->diagnosticoWorker($i, $p, $trabajos[$i][0], $bases[$i]),
+                ));
+            }
+        }
+    }
+
+    /** Diagnóstico de un worker: índice, acción, PID de Symfony (solo informativo), señales de su base, exit code, stdout y stderr. */
+    private function diagnosticoWorker(int $indice, Process $p, string $accion, string $base): string
+    {
+        $senales = array_map('basename', $this->senalesDePreparacion($base));
+
+        return sprintf(
+            "[worker %d] acción=%s pid_symfony=%s base=%s señales=%s código=%s\nstdout: %s\nstderr: %s",
+            $indice,
+            $accion,
+            $p->getPid() ?? 'no disponible',
+            basename($base),
+            $senales === [] ? 'ninguna' : implode(', ', $senales),
+            var_export($p->getExitCode(), true),
+            trim($p->getOutput()),
+            trim($p->getErrorOutput()),
+        );
+    }
+
+    /**
+     * COT-QA-FINAL-FIX05-R2: clasificación estricta con política de rechazo seguro. Solo son válidos exito y
+     * rechazo_validacion; ModelNotFoundException se clasifica como modelo_ausente y se acepta únicamente si el escenario
+     * la declara. Cualquier otra excepción, JSON inválido, código de salida distinto de 0 o timeout queda como resultado
+     * no permitido.
+     *
+     * @return array<string, mixed>
+     */
+    private function resultadoWorker(Process $p, string $accion): array
+    {
+        try {
+            $p->wait();
+        } catch (\Symfony\Component\Process\Exception\ProcessTimedOutException) {
+            return [
+                'ok' => false, 'tipo' => 'timeout', 'error' => 'timeout', 'accion' => $accion, 'codigo' => null,
+                'stdout' => trim($p->getOutput()), 'stderr' => trim($p->getErrorOutput()),
+            ];
+        }
+
+        $codigo = $p->getExitCode();
+        $stdout = trim($p->getOutput());
+        $stderr = trim($p->getErrorOutput());
+        $base = ['codigo' => $codigo, 'stdout' => $stdout, 'stderr' => $stderr, 'accion' => $accion];
+
+        if ($codigo !== 0) {
+            return array_merge($base, ['ok' => false, 'tipo' => 'terminacion_inesperada', 'error' => 'terminacion_inesperada']);
+        }
+
+        $lineas = array_values(array_filter(explode("\n", $stdout)));
+        $json = json_decode((string) (end($lineas) ?: ''), true);
+
+        // Esquema estricto: objeto JSON, campo ok booleano y acción igual a la del trabajo.
+        if (! is_array($json) || ! array_key_exists('ok', $json) || ! is_bool($json['ok']) || ($json['accion'] ?? null) !== $accion) {
+            return array_merge($base, ['ok' => false, 'tipo' => 'json_invalido', 'error' => 'json_invalido']);
+        }
+
+        $resultado = array_merge($json, $base);
+        $resultado['tipo'] = match (true) {
+            $json['ok'] === true => 'exito',
+            ($json['error'] ?? null) === 'validacion' => 'rechazo_validacion',
+            ($json['error'] ?? null) === 'excepcion'
+                && ($json['clase'] ?? null) === \Illuminate\Database\Eloquent\ModelNotFoundException::class
+                && is_string($json['modelo'] ?? null) => 'modelo_ausente',
+            ($json['error'] ?? null) === 'excepcion' => 'excepcion_no_permitida',
+            default => 'resultado_desconocido',
+        };
+
+        return $resultado;
+    }
+
+    /**
+     * COT-QA-FINAL-FIX05-R2: solo exito y rechazo_validacion son resultados válidos. Una modelo_ausente se acepta únicamente
+     * si el escenario la declara para esa acción y ese modelo. Cualquier otro tipo falla la prueba con diagnóstico.
+     *
+     * @param  array<int, array<string, mixed>>  $resultados
+     * @param  array<string, string>  $ausenciasPermitidas  acción => clase de modelo cuya ausencia es legítima
+     */
+    private function afirmarResultadosPermitidos(array $resultados, array $ausenciasPermitidas): void
+    {
+        $fallos = [];
+        foreach ($resultados as $i => $r) {
+            $tipo = $r['tipo'];
+            $permitido = in_array($tipo, ['exito', 'rechazo_validacion'], true)
+                || ($tipo === 'modelo_ausente' && ($ausenciasPermitidas[$r['accion']] ?? null) === ($r['modelo'] ?? null));
+            if (! $permitido) {
+                $fallos[] = $i;
+            }
+        }
+
+        if ($fallos === []) {
+            return;
+        }
+
+        $detalle = array_map(fn (int $i) => sprintf(
+            "[worker %d] acción=%s tipo=%s código=%s error=%s clase=%s modelo=%s\nstdout: %s\nstderr: %s",
+            $i, $resultados[$i]['accion'], $resultados[$i]['tipo'], var_export($resultados[$i]['codigo'] ?? null, true),
+            $resultados[$i]['error'] ?? '-', $resultados[$i]['clase'] ?? '-', $resultados[$i]['modelo'] ?? '-',
+            $resultados[$i]['stdout'] ?? '', $resultados[$i]['stderr'] ?? '',
+        ), $fallos);
+
+        $this->fail("Resultado no permitido en la competencia (infraestructura, error inesperado o ausencia de modelo no declarada).\n".implode("\n", $detalle));
+    }
+
+    /**
+     * COT-05-QA-FINAL-FIX01: determinista. El cierre adquiere el bloqueo de la orden y lo retiene hasta recibir la
+     * señal de liberación. La autorización arranca y se comprueba en MySQL (performance_schema, LOCK WAIT) que espera ese
+     * bloqueo. Al liberar, el cierre se confirma y la autorización no puede aprobarse con el estado anterior.
+     *
+     * Alcance: el cambio directo de status_id prueba la guarda de autorización ante un cierre concurrente. No es una
+     * prueba integral del controlador productivo de entrega.
+     */
+    public function test_cierre_confirmado_primero_impide_autorizar_con_estado_anterior(): void
+    {
+        $order = $this->orden();
+        \App\Models\RepairOrderStatus::firstOrCreate(['slug' => 'entregado'], ['name' => 'Entregado', 'color_class' => 'bg-green-500']);
+        $q = $this->enviada($order);
+
+        $dir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'cierre-'.bin2hex(random_bytes(6));
+        mkdir($dir);
+        $barreraCierre = $dir.DIRECTORY_SEPARATOR.'barrera-cierre';
+        $listoCierre = $dir.DIRECTORY_SEPARATOR.'listo-cierre';
+        $liberar = $dir.DIRECTORY_SEPARATOR.'liberar';
+        $bloqueado = $dir.DIRECTORY_SEPARATOR.'bloqueado';
+        $barreraAprobacion = $dir.DIRECTORY_SEPARATOR.'barrera-aprobacion';
+        $listoAprobacion = $dir.DIRECTORY_SEPARATOR.'listo-aprobacion';
+
+        $cierre = null;
+        $aprobacion = null;
+
+        try {
+            $cierre = $this->lanzarWorker(['cerrar_retener', $order->id, $liberar, $bloqueado], $barreraCierre, $listoCierre);
+            $this->esperarPreparacion($listoCierre, $cierre, 'preparación del cierre');
+            $idCierre = $this->leerConexion($listoCierre.'.conn', $cierre, 'cierre');
+            touch($barreraCierre);
+            $this->esperarArchivo($bloqueado, $cierre, 'bloqueo de la orden por el cierre');
+
+            $aprobacion = $this->lanzarWorker(['approve', $q->id, 'Cliente de prueba'], $barreraAprobacion, $listoAprobacion);
+            $this->esperarPreparacion($listoAprobacion, $aprobacion, 'preparación de la autorización');
+            $idAprobacion = $this->leerConexion($listoAprobacion.'.conn', $aprobacion, 'autorización');
+            touch($barreraAprobacion);
+            $this->esperarEsperaDeBloqueo($aprobacion, $cierre, $idAprobacion, $idCierre);
+
+            touch($liberar);
+
+            $cierre->wait();
+            $aprobacion->wait();
+            $diagnosticoCierre = $this->diagnostico($cierre, 'cierre');
+            $diagnosticoAprobacion = $this->diagnostico($aprobacion, 'autorización');
+            $resultadoCierre = $this->ultimaSalida($cierre);
+            $resultadoAprobacion = $this->ultimaSalida($aprobacion);
+        } finally {
+            foreach ([$cierre, $aprobacion] as $p) {
+                if ($p !== null && $p->isRunning()) {
+                    $p->stop(0);
+                }
+            }
+            foreach (glob($dir.DIRECTORY_SEPARATOR.'*') ?: [] as $archivo) {
+                @unlink($archivo);
+            }
+            @rmdir($dir);
+        }
+
+        $this->assertTrue((bool) ($resultadoCierre['ok'] ?? false), "El cierre debe confirmarse.\n".$diagnosticoCierre);
+        $this->assertFalse((bool) ($resultadoAprobacion['ok'] ?? false), "La autorización no debe aprobarse con el estado anterior.\n".$diagnosticoAprobacion);
+        $this->assertSame('validacion', $resultadoAprobacion['error'] ?? null, "El rechazo debe ser de negocio (orden cerrada).\n".$diagnosticoAprobacion);
+
+        $this->assertSame(Quote::ENVIADA, $q->fresh()->status, 'La cotización sigue enviada.');
+        $this->assertNull($q->fresh()->approved_at, 'Sin evidencia de autorización.');
+        $this->assertSame('entregado', $order->fresh()->status->slug, 'La orden queda cerrada por el cierre confirmado.');
+        $this->assertSame(0, RepairOrderItem::where('billed_quote_id', $q->id)->count(), 'Sin conceptos facturados por la autorización rechazada.');
+    }
+
+    /** Espera a que aparezca un archivo (o patrón glob). Si el proceso termina antes, falla con diagnóstico. */
+    /**
+     * Señales de preparación de los workers: exactamente "<base>.<pid>" (sufijo numérico al final).
+     * Excluye "<base>.conn" y cualquier auxiliar que no termine en pid, como "<base>.1.conn".
+     *
+     * @return list<string>
+     */
+    private function senalesDePreparacion(string $base): array
+    {
+        return array_values(array_filter(
+            glob($base.'.*') ?: [],
+            fn (string $ruta) => preg_match('/^'.preg_quote($base, '/').'\.\d+$/', $ruta) === 1,
+        ));
+    }
+
+    /** Espera a que el worker publique su señal de preparación exacta, o falla con diagnóstico si termina antes. */
+    private function esperarPreparacion(string $base, Process $p, string $nombre): void
+    {
+        $limite = microtime(true) + 30;
+
+        while (count($this->senalesDePreparacion($base)) === 0) {
+            if (! $p->isRunning()) {
+                $this->fail("El proceso terminó antes de la {$nombre}.\n".$this->diagnostico($p, $nombre));
+            }
+            if (microtime(true) >= $limite) {
+                $this->fail("Tiempo agotado esperando la {$nombre}.\n".$this->diagnostico($p, $nombre));
+            }
+            usleep(10000);
+        }
+    }
+
+    private function esperarArchivo(string $patron, Process $p, string $nombre): void
+    {
+        $limite = microtime(true) + 30;
+
+        while (count(glob($patron) ?: []) === 0) {
+            if (! $p->isRunning()) {
+                $this->fail("El proceso terminó antes de la {$nombre}.\n".$this->diagnostico($p, $nombre));
+            }
+            if (microtime(true) >= $limite) {
+                $this->fail("Tiempo agotado esperando la {$nombre}.\n".$this->diagnostico($p, $nombre));
+            }
+            usleep(10000);
+        }
+    }
+
+    /**
+     * Comprueba en MySQL que la AUTORIZACIÓN espera un bloqueo cuyo dueño es el CIERRE. Se cruzan los
+     * CONNECTION_ID de ambos workers en performance_schema.data_lock_waits (MySQL 8.0.1+; INFORMATION_SCHEMA.INNODB_LOCK_WAITS
+     * fue eliminada). REQUESTING_THREAD_ID y BLOCKING_THREAD_ID se relacionan con performance_schema.threads, y su
+     * PROCESSLIST_ID se compara con el CONNECTION_ID publicado por cada worker. Una transacción ajena en LOCK WAIT no basta.
+     */
+    private function esperarEsperaDeBloqueo(Process $aprobacion, Process $cierre, int $idAprobacion, int $idCierre): void
+    {
+        $limite = microtime(true) + 30;
+        $sql = 'SELECT COUNT(*) AS n FROM performance_schema.data_lock_waits w '
+            .'JOIN performance_schema.threads tr ON tr.THREAD_ID = w.REQUESTING_THREAD_ID '
+            .'JOIN performance_schema.threads tb ON tb.THREAD_ID = w.BLOCKING_THREAD_ID '
+            .'WHERE tr.PROCESSLIST_ID = ? AND tb.PROCESSLIST_ID = ?';
+
+        while (true) {
+            $esperando = (int) (DB::selectOne($sql, [$idAprobacion, $idCierre])->n ?? 0);
+
+            if ($esperando > 0) {
+                break;
+            }
+            if (! $aprobacion->isRunning()) {
+                $this->fail("La autorización terminó sin esperar el bloqueo del cierre.\n".$this->diagnostico($aprobacion, 'autorización'));
+            }
+            if (! $cierre->isRunning()) {
+                $this->fail("El cierre terminó antes de retener el bloqueo.\n".$this->diagnostico($cierre, 'cierre'));
+            }
+            if (microtime(true) >= $limite) {
+                $this->fail("Tiempo agotado: la autorización no esperó el bloqueo del cierre.\n".$this->diagnostico($aprobacion, 'autorización'));
+            }
+            usleep(10000);
+        }
+
+        $this->assertTrue($aprobacion->isRunning(), 'La autorización debe seguir activa mientras espera el bloqueo.');
+    }
+
+    /** Lee el CONNECTION_ID que el worker publica en "<listo>.conn". */
+    private function leerConexion(string $archivo, Process $p, string $nombre): int
+    {
+        $limite = microtime(true) + 30;
+
+        while (! file_exists($archivo)) {
+            if (! $p->isRunning()) {
+                $this->fail("El worker de {$nombre} terminó sin publicar su conexión.\n".$this->diagnostico($p, $nombre));
+            }
+            if (microtime(true) >= $limite) {
+                $this->fail("Tiempo agotado esperando la conexión de {$nombre}.\n".$this->diagnostico($p, $nombre));
+            }
+            usleep(10000);
+        }
+
+        return (int) trim((string) file_get_contents($archivo));
+    }
+
+    /** Código de salida, stdout y stderr de un worker, para diagnosticar coordinaciones fallidas. */
+    private function diagnostico(Process $p, string $nombre): string
+    {
+        return sprintf(
+            "[%s] código=%s\nstdout: %s\nstderr: %s",
+            $nombre,
+            var_export($p->getExitCode(), true),
+            trim($p->getOutput()),
+            trim($p->getErrorOutput()),
+        );
+    }
+
+    /** Última línea JSON emitida por un worker; vacío si no hay salida válida. */
+    private function ultimaSalida(Process $p): array
+    {
+        $lineas = array_values(array_filter(explode("\n", trim($p->getOutput()))));
+
+        return json_decode((string) (end($lineas) ?: '{}'), true) ?? [];
+    }
+
+    /** Lanza un worker con argumentos explícitos. El llamador controla la barrera y la señal de preparación. */
+    private function lanzarWorker(array $argumentos, string $barrera, string $listo): Process
+    {
+        $p = new Process(array_merge(
+            [PHP_BINARY, base_path('tests/Concurrencia/worker.php'), $argumentos[0], $barrera, $listo],
+            array_map('strval', array_slice($argumentos, 1)),
+        ));
+        $p->setTimeout(60);
+        $p->start();
+
+        return $p;
     }
 }

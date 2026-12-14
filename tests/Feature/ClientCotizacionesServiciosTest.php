@@ -42,14 +42,20 @@ class ClientCotizacionesServiciosTest extends TestCase
         ]);
     }
 
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     /** Crea la cotización, fija su snapshot y la aprueba. */
     private function autorizar(RepairOrder $o, float $monto, string $kind = Quote::KIND_PRINCIPAL): Quote
     {
         if ($kind === Quote::KIND_ADICIONAL) {
-            $this->concepto($o, "labor", $monto); // el adicional solo cotiza conceptos nuevos
+            $this->concepto($o, "labor", $this->base($monto)); // el adicional solo cotiza conceptos nuevos
         }
         $q = app(CreateQuoteAction::class)->execute($o, null, $kind);
-        $q->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $q->total, 'El motor debe producir el importe autorizado.');
         $q->approve('presencial', 'Cliente de prueba');
 
         return $q->fresh();
@@ -72,7 +78,7 @@ class ClientCotizacionesServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, 1000);
         $this->concepto($o, 'labor', 500); // conceptos actuales cambiados después de aprobar
 
@@ -88,7 +94,7 @@ class ClientCotizacionesServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, 1000, Quote::KIND_PRINCIPAL);
         $this->autorizar($o, 200, Quote::KIND_ADICIONAL);
         $this->autorizar($o, 300, Quote::KIND_ADICIONAL);
@@ -103,7 +109,7 @@ class ClientCotizacionesServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, 1000);
 
         $this->concepto($o, 'labor', 500);
@@ -131,11 +137,11 @@ class ClientCotizacionesServiciosTest extends TestCase
         $otro = Client::factory()->create();
 
         $propia = $this->orden($cliente);
-        $this->concepto($propia, 'part', 100);
+        $this->concepto($propia, 'part', $this->base(100));
         $this->autorizar($propia, 100);
 
         $ajena = $this->orden($otro);
-        $this->concepto($ajena, 'part', 9999);
+        $this->concepto($ajena, 'part', $this->base(9999));
         $this->autorizar($ajena, 9999);
 
         $todas = collect($this->servicios($cliente)['data'])->flatMap(fn ($f) => $f['cotizaciones'])->pluck('total')->all();
@@ -149,7 +155,7 @@ class ClientCotizacionesServiciosTest extends TestCase
 
         // La orden más antigua queda en la página 2 (15 más recientes en la página 1)
         $antigua = $this->orden($cliente, ['created_at' => now()->subDays(30)]);
-        $this->concepto($antigua, 'part', 700);
+        $this->concepto($antigua, 'part', $this->base(700));
         $this->autorizar($antigua, 700);
         for ($i = 0; $i < 15; $i++) {
             $this->orden($cliente);
@@ -181,13 +187,13 @@ class ClientCotizacionesServiciosTest extends TestCase
         };
 
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 100);
+        $this->concepto($o, 'part', $this->base(100));
         $this->autorizar($o, 100);
         $conUno = $contar();
 
         for ($i = 0; $i < 14; $i++) {
             $x = $this->orden($cliente);
-            $this->concepto($x, 'part', 100);
+            $this->concepto($x, 'part', $this->base(100));
             $this->autorizar($x, 100);
             $this->autorizar($x, 50, Quote::KIND_ADICIONAL);
         }
@@ -200,7 +206,7 @@ class ClientCotizacionesServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, "part", 100);
+        $this->concepto($o, "part", $this->base(100));
         $this->autorizar($o, 100);
 
         $this->actingAs($this->mecanicoAutenticable())
@@ -212,7 +218,7 @@ class ClientCotizacionesServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, 1000);
         RepairOrderItem::query()->where('repair_order_id', $o->id)->update(['subtotal' => 9000, 'unit_price' => 9000]);
 

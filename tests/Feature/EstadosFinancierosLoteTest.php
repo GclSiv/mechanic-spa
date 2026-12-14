@@ -36,10 +36,16 @@ class EstadosFinancierosLoteTest extends TestCase
     }
 
     /** Crea la cotización con sus conceptos actuales, fija su snapshot y la aprueba. */
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function autorizar(RepairOrder $o, string $kind, float $monto): Quote
     {
         $q = app(CreateQuoteAction::class)->execute($o, null, $kind);
-        $q->update(['total' => $monto]); // snapshot autorizado
+        $this->assertSame($monto, (float) $q->total, 'El motor debe producir el importe autorizado.');
         $q->approve('presencial', 'Cliente de prueba');
 
         return $q->fresh();
@@ -82,7 +88,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_a_principal_aprobada_con_pago_parcial(): void
     {
         $o = $this->orden();
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $q = $this->autorizar($o, Quote::KIND_PRINCIPAL, 1000);
         $this->pagar($o, 400, $q->id);
 
@@ -99,7 +105,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_b_principal_aprobada_con_adicional_pendiente(): void
     {
         $o = $this->orden();
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, Quote::KIND_PRINCIPAL, 1000);
         $this->concepto($o, 'labor', 500); // sin autorizar: mano de obra con IVA 16 %
 
@@ -114,7 +120,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_c_principal_mas_adicional_aprobada(): void
     {
         $o = $this->orden();
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, Quote::KIND_PRINCIPAL, 1000);
         $this->concepto($o, 'labor', 500);
         $this->autorizar($o, Quote::KIND_ADICIONAL, 580);
@@ -129,7 +135,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_d_orden_liquidada(): void
     {
         $o = $this->orden();
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $q = $this->autorizar($o, Quote::KIND_PRINCIPAL, 1000);
         $this->pagar($o, 1000, $q->id);
 
@@ -144,7 +150,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_e_anticipo_antes_de_autorizar(): void
     {
         $o = $this->orden();
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->pagar($o, 300); // anticipo general, sin cotización
         $this->autorizar($o, Quote::KIND_PRINCIPAL, 1000);
 
@@ -159,7 +165,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_f_anticipo_mayor_que_la_autorizacion_posterior(): void
     {
         $o = $this->orden();
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->pagar($o, 1200);
         $this->autorizar($o, Quote::KIND_PRINCIPAL, 1000);
 
@@ -176,7 +182,6 @@ class EstadosFinancierosLoteTest extends TestCase
         $o = $this->orden();
         $this->concepto($o, 'part', 1000);
         $q = app(CreateQuoteAction::class)->execute($o, null, Quote::KIND_PRINCIPAL);
-        $q->update(['total' => 1000]);
         // Preparación: solo una cotización enviada puede rechazarse (flujo real: crear, enviar, rechazar).
         $q->markSent();
         $q->reject('Cliente no acepta');
@@ -208,7 +213,7 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_escenario_i_varias_ordenes_en_un_mismo_lote(): void
     {
         $a = $this->orden();
-        $this->concepto($a, 'part', 1000);
+        $this->concepto($a, 'part', $this->base(1000));
         $qa = $this->autorizar($a, Quote::KIND_PRINCIPAL, 1000);
         $this->pagar($a, 1000, $qa->id);
 
@@ -219,13 +224,12 @@ class EstadosFinancierosLoteTest extends TestCase
         $c = $this->orden();
         $this->concepto($c, 'part', 1000);
         $qc = app(CreateQuoteAction::class)->execute($c, null, Quote::KIND_PRINCIPAL);
-        $qc->update(['total' => 1000]);
         // Preparación: solo una cotización enviada puede rechazarse (flujo real: crear, enviar, rechazar).
         $qc->markSent();
         $qc->reject(null);
 
         $d = $this->orden();
-        $this->concepto($d, 'part', 1000);
+        $this->concepto($d, 'part', $this->base(1000));
         $qd = $this->autorizar($d, Quote::KIND_PRINCIPAL, 1000);
         $this->pagar($d, 300, $qd->id);
 
@@ -246,12 +250,12 @@ class EstadosFinancierosLoteTest extends TestCase
     public function test_excedente_de_una_orden_no_compensa_el_saldo_de_otra(): void
     {
         $a = $this->orden();
-        $this->concepto($a, 'part', 1000);
+        $this->concepto($a, 'part', $this->base(1000));
         $qa = $this->autorizar($a, Quote::KIND_PRINCIPAL, 1000);
         $this->pagar($a, 1500, $qa->id);
 
         $b = $this->orden();
-        $this->concepto($b, 'part', 1000);
+        $this->concepto($b, 'part', $this->base(1000));
         $this->autorizar($b, Quote::KIND_PRINCIPAL, 1000);
 
         $lote = app(EstadosFinancierosOrdenesAction::class)->execute([$a->id, $b->id]);
@@ -319,7 +323,7 @@ class EstadosFinancierosLoteTest extends TestCase
         $crear = function (int $n) use (&$ids) {
             for ($i = 0; $i < $n; $i++) {
                 $o = $this->orden();
-                $this->concepto($o, 'part', 1000);
+                $this->concepto($o, 'part', $this->base(1000));
                 $this->concepto($o, 'labor', 200);
                 $this->pagar($o, 100);
                 $ids[] = $o->id;

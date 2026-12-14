@@ -21,15 +21,15 @@ final class EstadoFinancieroCalculator
 {
     /**
      * @param  float  $tasa  tasa de IVA de la orden, ya resuelta con TaxCalculator::resolveRate
-     * @param  array{part: float, labor: float}  $tecnico  subtotales de todos los conceptos
-     * @param  array{part: float, labor: float}  $sinAutorizar  subtotales de conceptos sin billed_quote_id
+     * @param  array{part: float, labor: list<array{amount: float, iva_adicional: bool}>}  $tecnico  refacciones (total) y mano de obra línea por línea
+     * @param  array{part: float, labor: list<array{amount: float, iva_adicional: bool}>}  $sinAutorizar  mismos datos, solo conceptos sin billed_quote_id
      * @param  list<array{id: int, folio: ?string, kind: string, status: string, total: float, approved_at: ?Carbon}>  $cotizaciones  enviada/aprobada/rechazada, ordenadas por kind y version
      * @param  list<array{quote_id: ?int, amount: float, created_at: ?Carbon}>  $pagos
      */
     public static function calcular(float $tasa, array $tecnico, array $sinAutorizar, array $cotizaciones, array $pagos): array
     {
-        $desgloseTecnico   = TaxCalculator::compute($tecnico['part'], $tecnico['labor'], $tasa);
-        $desglosePendiente = TaxCalculator::compute($sinAutorizar['part'], $sinAutorizar['labor'], $tasa);
+        $desgloseTecnico   = TaxCalculator::desglose($tecnico['part'], $tecnico['labor'], $tasa);
+        $desglosePendiente = TaxCalculator::desglose($sinAutorizar['part'], $sinAutorizar['labor'], $tasa);
 
         $aprobadas = array_values(array_filter($cotizaciones, fn ($q) => $q['status'] === Quote::APROBADA));
 

@@ -26,6 +26,7 @@ class LineaCotizacionRequest extends FormRequest
             'description' => ['nullable', 'string', 'max:255'],
             'quantity' => ['required', 'numeric', 'min:0.01', 'max:99999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
             'unit_price' => ['required', 'numeric', 'min:0', 'max:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'iva_adicional' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -35,6 +36,9 @@ class LineaCotizacionRequest extends FormRequest
             $tipo = $this->input('type');
 
             if ($tipo === 'part') {
+                if ($this->has('iva_adicional') && ! $this->boolean('iva_adicional')) {
+                    $v->errors()->add('iva_adicional', 'El IVA de las refacciones no se puede modificar.');
+                }
                 if (is_numeric($this->input('quantity')) && fmod((float) $this->input('quantity'), 1.0) !== 0.0) {
                     $v->errors()->add('quantity', 'Las refacciones se capturan en piezas enteras.');
                 }

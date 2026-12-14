@@ -105,9 +105,21 @@ class RepairOrder extends Model
      * las reglas, para que dos procesos simultáneos no pasen la misma comprobación a la vez.
      * Debe llamarse dentro de DB::transaction.
      */
-    public function bloquearParaCambioFinanciero(): void
+    /**
+     * R1: devuelve la instancia leída bajo bloqueo. Quien decide sobre estado (cierre, totales) debe usar esta
+     * instancia; la original puede conservar un status_id obsoleto leído antes de esperar el bloqueo.
+     */
+    public function bloquearParaCambioFinanciero(): static
     {
-        static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+        return static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+    }
+
+    /**
+     * COT-05-QA-FINAL: primera lectura de la orden ya bloqueada. No establece un snapshot consistente previo al bloqueo.
+     */
+    public static function bloquearPorId(int $id): static
+    {
+        return static::whereKey($id)->lockForUpdate()->firstOrFail();
     }
 
     /**

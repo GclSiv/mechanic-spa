@@ -39,10 +39,16 @@ class ClientResumenFinancieroTest extends TestCase
     }
 
     /** Cotización principal con snapshot autorizado, aprobada. */
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function autorizar(RepairOrder $o, float $monto): Quote
     {
         $q = app(CreateQuoteAction::class)->execute($o, null, Quote::KIND_PRINCIPAL);
-        $q->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $q->total, "El motor debe producir el importe autorizado.");
         $q->approve('presencial', 'Cliente de prueba');
 
         return $q->fresh();
@@ -70,13 +76,13 @@ class ClientResumenFinancieroTest extends TestCase
 
         // Orden A: autorizado 1,000, pagado 1,500 → saldo 0, excedente 500
         $a = $this->orden($cliente);
-        $this->concepto($a, 'part', 1000);
+        $this->concepto($a, 'part', $this->base(1000));
         $qa = $this->autorizar($a, 1000);
         $this->pagar($a, 1500, $qa->id);
 
         // Orden B: autorizado 1,000, pagado 0 → saldo 1,000
         $b = $this->orden($cliente);
-        $this->concepto($b, 'part', 1000);
+        $this->concepto($b, 'part', $this->base(1000));
         $this->autorizar($b, 1000);
 
         // Orden C: sin autorizar, mano de obra 100 con IVA 16 % → pendiente 116
@@ -98,11 +104,11 @@ class ClientResumenFinancieroTest extends TestCase
         $otro = Client::factory()->create();
 
         $ajena = $this->orden($otro);
-        $this->concepto($ajena, 'part', 9999);
+        $this->concepto($ajena, 'part', $this->base(9999));
         $this->autorizar($ajena, 9999);
 
         $propia = $this->orden($cliente);
-        $this->concepto($propia, 'part', 300);
+        $this->concepto($propia, 'part', $this->base(300));
         $this->autorizar($propia, 300);
 
         $r = $this->resumen($cliente);
@@ -128,7 +134,7 @@ class ClientResumenFinancieroTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $this->autorizar($o, 1000);
 
         $r = $this->resumen($cliente);
@@ -158,7 +164,7 @@ class ClientResumenFinancieroTest extends TestCase
 
         for ($i = 0; $i < 9; $i++) {
             $o = $this->orden($cliente);
-            $this->concepto($o, 'part', 100);
+            $this->concepto($o, 'part', $this->base(100));
             $this->autorizar($o, 100);
         }
         $conDiez = $consultas();

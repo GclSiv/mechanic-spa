@@ -52,15 +52,21 @@ class FinancePaymentSecurityTest extends TestCase
     }
 
     /** Orden con una principal aprobada por $monto y un pago previo de $pagado (opcional). */
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function ordenAutorizada(float $monto, float $pagado = 0): RepairOrder
     {
         $orden = $this->orden();
         RepairOrderItem::create([
             'repair_order_id' => $orden->id, 'type' => 'labor', 'description' => 'Trabajo',
-            'quantity' => 1, 'unit_price' => $monto, 'subtotal' => $monto,
+            'quantity' => 1, 'unit_price' => $this->base($monto), 'subtotal' => $this->base($monto),
         ]);
         $quote = app(CreateQuoteAction::class)->execute($orden, null, Quote::KIND_PRINCIPAL);
-        $quote->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $quote->total, "El motor debe producir el importe autorizado.");
         $quote->approve('presencial', 'Cliente de prueba');
 
         if ($pagado > 0) {

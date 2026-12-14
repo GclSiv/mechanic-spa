@@ -21,11 +21,12 @@ class ClienteAceptaSeguimientoTest extends TestCase
 
     private function orden(?string $slugEstado = null): RepairOrder
     {
-        $client = Client::factory()->create(['phone' => '5551234567', 'rfc' => 'XAXX010101000']);
+        // COT-05-QA-VISUAL-FIX01: el titular registrado coincide con el nombre que acepta la prueba.
+        $client = Client::factory()->create(['phone' => '5551234567', 'rfc' => 'XAXX010101000', 'first_name' => 'Ana', 'last_name' => 'Ruiz']);
         $vehicle = Vehicle::factory()->create(['client_id' => $client->id]);
         $recepcion = Recepcion::factory()->create(['client_id' => $client->id, 'vehicle_id' => $vehicle->id]);
 
-        $attrs = ['recepcion_id' => $recepcion->id, 'tax_rate' => 16];
+        $attrs = ['recepcion_id' => $recepcion->id, 'client_id' => $client->id, 'tax_rate' => 16];
         if ($slugEstado !== null) {
             $attrs['status_id'] = RepairOrderStatus::firstOrCreate(
                 ['slug' => $slugEstado],

@@ -54,10 +54,16 @@ class ClientServiciosTest extends TestCase
         ]);
     }
 
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function autorizar(RepairOrder $o, float $monto): Quote
     {
         $q = app(CreateQuoteAction::class)->execute($o, null, Quote::KIND_PRINCIPAL);
-        $q->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $q->total, "El motor debe producir el importe autorizado.");
         $q->approve('presencial', 'Cliente de prueba');
 
         return $q->fresh();
@@ -175,7 +181,7 @@ class ClientServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $q = $this->autorizar($o, 1000);
         $this->pagar($o, 400, $q->id);
         $this->concepto($o, 'labor', 500); // sin autorizar
@@ -205,7 +211,7 @@ class ClientServiciosTest extends TestCase
     {
         $cliente = Client::factory()->create();
         $o = $this->orden($cliente);
-        $this->concepto($o, 'part', 1000);
+        $this->concepto($o, 'part', $this->base(1000));
         $q = $this->autorizar($o, 1000);
         $this->pagar($o, 1500, $q->id); // excedente 500
 
@@ -255,7 +261,7 @@ class ClientServiciosTest extends TestCase
 
         for ($i = 0; $i < 14; $i++) {
             $o = $this->orden($cliente);
-            $this->concepto($o, 'part', 100);
+            $this->concepto($o, 'part', $this->base(100));
             $this->autorizar($o, 100);
         }
         $conQuince = $contar();

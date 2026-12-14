@@ -66,11 +66,11 @@ class EditorCotizacionSeguridadCot03CQA01Test extends TestCase
 
     private function orden(?Mechanic $mecanico = null): RepairOrder
     {
-        $client = Client::factory()->create(['phone' => '5551234567']);
+        $client = Client::factory()->create(['phone' => '5551234567', 'first_name' => 'Cliente', 'last_name' => 'de Prueba']); // COT-05-QA-VISUAL-FIX01: titular del nombre aceptado
         $vehicle = Vehicle::factory()->create(['client_id' => $client->id]);
         $recepcion = Recepcion::factory()->create(['client_id' => $client->id, 'vehicle_id' => $vehicle->id]);
         $order = RepairOrder::factory()->create([
-            'recepcion_id' => $recepcion->id, 'tax_rate' => 16, 'mechanic_id' => $mecanico?->id,
+            'recepcion_id' => $recepcion->id, 'client_id' => $client->id, 'tax_rate' => 16, 'mechanic_id' => $mecanico?->id,
         ]);
 
         RepairOrderItem::factory()->create([
@@ -85,6 +85,14 @@ class EditorCotizacionSeguridadCot03CQA01Test extends TestCase
     private function borrador(RepairOrder $order): Quote
     {
         return app(CreateQuoteAction::class)->execute($order, null, Quote::KIND_ADICIONAL, true);
+    }
+
+    /** FIX04-A: línea añadida por el flujo real del editor, que recalcula los totales antes del envío. */
+    private function lineaLibreComercial(Quote $quote, array $datos = []): void
+    {
+        app(\App\Actions\Quotes\EditarBorradorCotizacionAction::class)->agregar($quote, array_merge([
+            'type' => 'labor', 'description' => 'Revisión', 'quantity' => 1, 'unit_price' => 200, 'iva_adicional' => true,
+        ], $datos));
     }
 
     /** Línea independiente (sin order_item_id) insertada en el borrador. */
@@ -389,7 +397,7 @@ class EditorCotizacionSeguridadCot03CQA01Test extends TestCase
     {
         $order = $this->orden();
         $quote = $this->borrador($order);
-        $this->lineaLibre($quote);
+        $this->lineaLibreComercial($quote);
         $quote->markSent();
         $hash = $quote->fresh()->snapshotHash();
 

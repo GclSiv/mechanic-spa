@@ -26,9 +26,17 @@ class QuoteDraftController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
+        // COT-05C: presupuesto independiente desde cero. No cuenta ni reemplaza borradores de otros presupuestos.
+        if ($request->boolean('independiente') && $data['kind'] === Quote::KIND_ADICIONAL) {
+            $crear->execute($order, $data['notes'] ?? null, Quote::KIND_ADICIONAL, borradorVacio: true, grupo: (string) \Illuminate\Support\Str::uuid());
+
+            return back()->with('success', 'Presupuesto independiente creado como borrador.');
+        }
+
         $abierto = Quote::where('repair_order_id', $order->id)
             ->where('kind', $data['kind'])
             ->where('status', Quote::BORRADOR)
+            ->whereNull('grupo_cotizacion')
             ->exists();
 
         if ($abierto) {
@@ -59,6 +67,19 @@ class QuoteDraftController extends Controller
         return back()->with('success', 'Concepto actualizado.');
     }
 
+    /** COT-05B: tratamiento de IVA de una línea de mano de obra del borrador. */
+    public function cambiarIva(\Illuminate\Http\Request $request, RepairOrder $order, Quote $quote, QuoteItem $linea, EditarBorradorCotizacionAction $editor): RedirectResponse
+    {
+        $this->validarPertenencia($order, $quote);
+        abort_unless((int) $linea->quote_id === (int) $quote->id, 404);
+
+        $datos = $request->validate(['iva_adicional' => ['required', 'boolean']]);
+
+        $editor->cambiarTratamientoIva($quote, $linea, filter_var($datos['iva_adicional'], FILTER_VALIDATE_BOOLEAN));
+
+        return back()->with('success', 'Tratamiento de IVA actualizado.');
+    }
+
     public function quitarLinea(RepairOrder $order, Quote $quote, QuoteItem $linea, EditarBorradorCotizacionAction $editor): RedirectResponse
     {
         $this->validarPertenencia($order, $quote);
@@ -67,6 +88,18 @@ class QuoteDraftController extends Controller
         $editor->quitar($quote, $linea);
 
         return back()->with('success', 'Concepto eliminado del borrador.');
+    }
+
+    /** FIX02-B-B02: edita las notas comerciales de un borrador (máximo 1000 caracteres). */
+    public function actualizarNotas(Request $request, RepairOrder $order, Quote $quote, EditarBorradorCotizacionAction $editor): RedirectResponse
+    {
+        $this->validarPertenencia($order, $quote);
+
+        $datos = $request->validate(['notes' => 'nullable|string|max:1000']);
+
+        $editor->actualizarNotas($quote, $datos['notes'] ?? null);
+
+        return back()->with('success', 'Notas de la cotización actualizadas.');
     }
 
     private function validarPertenencia(RepairOrder $order, Quote $quote): void

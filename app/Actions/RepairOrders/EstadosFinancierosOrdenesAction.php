@@ -87,13 +87,11 @@ class EstadosFinancierosOrdenesAction
             ? (float) Setting::current()->iva
             : null;
 
-        // 4. Conceptos agrupados por orden, tipo y si ya están autorizados
+        // 4. Conceptos por orden. COT-05B: la mano de obra se conserva línea por línea con su tratamiento de IVA.
         $conceptos = [];
         $filas = RepairOrderItem::query()
             ->whereIn('repair_order_id', $existentes)
-            ->selectRaw('repair_order_id, type, SUM(subtotal) AS total, ' . self::SIN_FACTURAR . ' AS sin_facturar')
-            ->groupBy('repair_order_id', 'type', DB::raw(self::SIN_FACTURAR))
-            ->get();
+            ->get(['repair_order_id', 'type', 'subtotal', 'iva_adicional', 'billed_quote_id']);
 
         foreach ($filas as $fila) {
             if (! in_array($fila->type, ['part', 'labor'], true)) {
@@ -101,12 +99,15 @@ class EstadosFinancierosOrdenesAction
             }
 
             $oid   = (int) $fila->repair_order_id;
-            $total = (float) $fila->total;
+            $linea = [
+                'amount'        => (float) $fila->subtotal,
+                'iva_adicional' => $fila->type === 'part' ? true : (bool) $fila->iva_adicional,
+            ];
 
-            $conceptos[$oid]['tecnico'][$fila->type] = ($conceptos[$oid]['tecnico'][$fila->type] ?? 0.0) + $total;
+            $conceptos[$oid]['tecnico'][$fila->type][] = $linea;
 
-            if ((int) $fila->sin_facturar === 1) {
-                $conceptos[$oid]['sin'][$fila->type] = ($conceptos[$oid]['sin'][$fila->type] ?? 0.0) + $total;
+            if ($fila->billed_quote_id === null) {
+                $conceptos[$oid]['sin'][$fila->type][] = $linea;
             }
         }
 
@@ -160,12 +161,12 @@ class EstadosFinancierosOrdenesAction
         return $resultado;
     }
 
-    /** Garantiza las dos claves de tipo aunque la orden no tenga conceptos de ese tipo. */
+    /** Garantiza las claves de tipo: refacciones como total y mano de obra como lista de líneas. */
     private function desglose(array $porTipo): array
     {
         return [
-            'part'  => (float) ($porTipo['part'] ?? 0.0),
-            'labor' => (float) ($porTipo['labor'] ?? 0.0),
+            'part'  => (float) array_sum(array_column($porTipo['part'] ?? [], 'amount')),
+            'labor' => $porTipo['labor'] ?? [],
         ];
     }
 }

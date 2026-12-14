@@ -36,9 +36,11 @@ const etiquetaTipo = computed(() => (props.q.kind === 'adicional' ? 'Trabajo adi
         <p class="mt-1 text-xs text-gray-500">{{ numeroConceptos }} {{ numeroConceptos === 1 ? 'concepto' : 'conceptos' }}</p>
 
         <dl class="mt-3 space-y-1.5 text-sm">
-            <div class="flex justify-between gap-3"><dt>Refacciones</dt><dd>{{ money(q.parts_subtotal) }}</dd></div>
-            <div class="flex justify-between gap-3"><dt>Mano de obra</dt><dd>{{ money(q.labor_subtotal) }}</dd></div>
-            <div class="flex justify-between gap-3"><dt>IVA ({{ Number(q.tax_rate) }}%)</dt><dd>{{ money(q.tax) }}</dd></div>
+            <div class="flex justify-between gap-3"><dt>Refacciones</dt><dd>{{ money(q.presentacion_comercial ? q.presentacion_comercial.parts_subtotal : q.parts_subtotal) }}</dd></div>
+            <div class="flex justify-between gap-3"><dt>Mano de obra</dt><dd>{{ money(q.presentacion_comercial ? q.presentacion_comercial.labor_subtotal : q.labor_subtotal) }}</dd></div>
+            <div v-if="q.presentacion_comercial" class="flex justify-between gap-3"><dt>{{ $t('seguimiento.subtotalComercial') }}</dt><dd>{{ money(q.presentacion_comercial.subtotal) }}</dd></div>
+            <div v-if="q.presentacion_comercial" class="flex justify-between gap-3"><dt>{{ $t('seguimiento.ivaAdicional') }} ({{ Number(q.tax_rate) }}%)</dt><dd>{{ money(q.presentacion_comercial.tax) }}</dd></div>
+            <div v-else class="flex justify-between gap-3"><dt>IVA ({{ Number(q.tax_rate) }}%)</dt><dd>{{ money(q.tax) }}</dd></div>
             <div class="flex justify-between gap-3 border-t pt-2 text-base font-bold"><dt>Total</dt><dd>{{ money(q.total) }}</dd></div>
         </dl>
 
@@ -62,11 +64,12 @@ const etiquetaTipo = computed(() => (props.q.kind === 'adicional' ? 'Trabajo adi
                             {{ it.type === 'labor' ? $t('seguimiento.manoObra') : $t('seguimiento.refaccion') }}
                         </span>
                         {{ it.description }} <span class="text-gray-500">× {{ Number(it.quantity) }}</span>
+                        <span v-if="it.type === 'labor' && it.iva_adicional === false" class="block text-xs text-gray-500">{{ q.presentacion_comercial ? $t('seguimiento.sinIvaAdicional') : $t('seguimiento.ivaIncluido') }}</span>
                     </span>
                     <span class="whitespace-nowrap">{{ money(it.subtotal) }}</span>
                 </li>
             </ul>
-            <p v-if="q.notes" class="mt-3 rounded bg-gray-50 p-3 text-sm text-gray-600">{{ q.notes }}</p>
+            <p v-if="q.notes" class="mt-3 whitespace-pre-line rounded bg-gray-50 p-3 text-sm text-gray-600">{{ q.notes }}</p>
         </div>
 
         <div v-if="q.status === 'aprobada'" class="mt-4 rounded bg-green-50 p-3 text-sm text-green-800">

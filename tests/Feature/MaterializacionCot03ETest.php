@@ -56,11 +56,17 @@ class MaterializacionCot03ETest extends TestCase
 
     private function orden(?Mechanic $mecanico = null, ?string $estado = null): RepairOrder
     {
-        $client = Client::factory()->create(['phone' => '5551234567']);
+        // COT-05-QA-VISUAL-FIX02-B: titular fijo para que el nombre de aceptación de estas pruebas concuerde (regla FIX01).
+        $client = Client::factory()->create([
+            'phone' => '5551234567',
+            'client_type' => Client::TYPE_PHYSICAL,
+            'first_name' => 'Cliente',
+            'last_name' => 'de Prueba',
+        ]);
         $vehicle = Vehicle::factory()->create(['client_id' => $client->id]);
         $recepcion = Recepcion::factory()->create(['client_id' => $client->id, 'vehicle_id' => $vehicle->id]);
 
-        $datos = ['recepcion_id' => $recepcion->id, 'tax_rate' => 16, 'mechanic_id' => $mecanico?->id];
+        $datos = ['recepcion_id' => $recepcion->id, 'client_id' => $client->id, 'tax_rate' => 16, 'mechanic_id' => $mecanico?->id];
         if ($estado !== null) {
             $datos['status_id'] = RepairOrderStatus::firstOrCreate(
                 ['slug' => $estado],

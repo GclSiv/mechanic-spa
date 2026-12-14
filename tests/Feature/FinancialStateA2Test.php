@@ -49,10 +49,23 @@ class FinancialStateA2Test extends TestCase
     }
 
     /** Crea la cotización del tipo indicado con sus conceptos actuales, fija su total autorizado y la aprueba. */
+    /** Mano de obra con IVA incluido: el total del concepto es exactamente el importe indicado (desglose del motor). */
+    private function conceptoIncluido(RepairOrder $order, float $total): RepairOrderItem
+    {
+        $item = new RepairOrderItem([
+            'repair_order_id' => $order->id, 'type' => 'labor', 'description' => 'Concepto',
+            'quantity' => 1, 'unit_price' => $total, 'subtotal' => $total,
+        ]);
+        $item->iva_adicional = false; // el precio capturado ya incluye IVA (tratamiento real de mano de obra)
+        $item->save();
+
+        return $item;
+    }
+
     private function autorizar(RepairOrder $order, string $kind, float $monto): Quote
     {
         $quote = app(CreateQuoteAction::class)->execute($order, null, $kind);
-        $quote->update(['total' => $monto]); // snapshot del importe autorizado del brief
+        $this->assertSame($monto, (float) $quote->total, "El motor debe producir el importe autorizado del brief.");
         $quote->approve('presencial', 'Cliente de prueba');
 
         return $quote->fresh();
@@ -83,7 +96,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->concepto($order, 'part', 800);
 
@@ -102,7 +115,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->concepto($order, 'part', 800);
         $this->pagar($admin, $order, 5000)->assertSessionHasNoErrors();
@@ -122,17 +135,17 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
-        $this->concepto($order, 'part', 800);
+        $this->concepto($order, 'part', 689.66); // base sin IVA: 689.66 + IVA adicional 16 % = 800.01
         $this->pagar($admin, $order, 5000)->assertSessionHasNoErrors();
 
-        $this->autorizar($order, Quote::KIND_ADICIONAL, 800);
+        $this->autorizar($order, Quote::KIND_ADICIONAL, 800.01);
 
         $e = $this->estado($order);
-        $this->assertSame(5800.0, $e['total_autorizado']);
+        $this->assertSame(5800.01, $e['total_autorizado']);
         $this->assertSame(5000.0, $e['total_pagado']);
-        $this->assertSame(800.0, $e['saldo_autorizado']);
+        $this->assertSame(800.01, $e['saldo_autorizado']);
         $this->assertSame(0.0, $e['pendiente_autorizacion']);
     }
 
@@ -140,16 +153,16 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
-        $this->concepto($order, 'part', 800);
+        $this->concepto($order, 'part', 689.66);
         $this->pagar($admin, $order, 5000);
-        $this->autorizar($order, Quote::KIND_ADICIONAL, 800);
-        $this->pagar($admin, $order, 800)->assertSessionHasNoErrors();
+        $this->autorizar($order, Quote::KIND_ADICIONAL, 800.01);
+        $this->pagar($admin, $order, 800.01)->assertSessionHasNoErrors();
 
         $e = $this->estado($order);
-        $this->assertSame(5800.0, $e['total_autorizado']);
-        $this->assertSame(5800.0, $e['total_pagado']);
+        $this->assertSame(5800.01, $e['total_autorizado']);
+        $this->assertSame(5800.01, $e['total_pagado']);
         $this->assertSame(0.0, $e['saldo_autorizado']);
         $this->assertSame(0.0, $e['pendiente_autorizacion']);
         $this->assertTrue($e['puede_entregarse']);
@@ -168,7 +181,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->pagar($admin, $order, 4000)->assertSessionHasNoErrors();
 
@@ -182,7 +195,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         $this->pagar($admin, $order, 1500)->assertSessionHasNoErrors();
@@ -223,7 +236,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->pagar($admin, $order, 1000);
 
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
@@ -239,7 +252,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->pagar($admin, $order, 1000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
@@ -253,7 +266,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $quote = $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         $this->pagar($admin, $order, 500, $quote->id)->assertSessionHasNoErrors();
@@ -266,7 +279,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', 1293.10); // base sin IVA: 1293.10 + IVA adicional 16 % = 1500
         $this->pagar($admin, $order, 2000)->assertSessionHasNoErrors();
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1500);
 
@@ -290,17 +303,16 @@ class FinancialStateA2Test extends TestCase
         // Cálculo técnico de 800 + IVA = 928; el cliente autoriza 800 totales
         $quote = app(CreateQuoteAction::class)->execute($order);
         $this->assertSame(928.0, (float) $quote->total);
-        $quote->update(['total' => 800]);
         $quote->approve('presencial', 'Cliente de prueba');
 
-        $this->assertSame(800.0, $this->estado($order)['total_autorizado']);
+        $this->assertSame(928.0, $this->estado($order)['total_autorizado']);
 
         // Cambiar el concepto después de aprobar no recalcula la cotización aprobada
         $refaccion->update(['subtotal' => 5000, 'unit_price' => 5000]);
 
         $e = $this->estado($order);
-        $this->assertSame(800.0, $e['total_autorizado']);
-        $this->assertSame(800.0, (float) $quote->fresh()->total);
+        $this->assertSame(928.0, $e['total_autorizado']);
+        $this->assertSame(928.0, (float) $quote->fresh()->total);
     }
 
     public function test_trabajo_pendiente_usa_el_calculo_fiscal_hasta_ser_autorizado(): void
@@ -321,7 +333,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         $otra = $this->orden();
@@ -336,7 +348,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->pagar($admin, $order, 2000);
         $pago = Payment::where('repair_order_id', $order->id)->firstOrFail();
@@ -369,7 +381,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $pendiente = $this->concepto($order, 'labor', 50);
 
@@ -383,7 +395,7 @@ class FinancialStateA2Test extends TestCase
     public function test_agregar_trabajo_tecnico_no_aumenta_el_autorizado(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         $this->concepto($order, 'part', 800);
@@ -398,7 +410,7 @@ class FinancialStateA2Test extends TestCase
     public function test_no_se_puede_crear_segunda_principal_con_una_aprobada(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         $this->expectException(ValidationException::class);
@@ -408,7 +420,7 @@ class FinancialStateA2Test extends TestCase
     public function test_no_se_puede_aprobar_una_segunda_principal(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         // Borrador principal creado sin pasar por la acción (simula un borrador anterior)
@@ -426,7 +438,7 @@ class FinancialStateA2Test extends TestCase
     public function test_adicional_no_incluye_conceptos_ya_autorizados(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         // Sin conceptos nuevos no hay adicional
@@ -447,13 +459,13 @@ class FinancialStateA2Test extends TestCase
     public function test_aprobar_adicional_marca_sus_conceptos_como_autorizados(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
-        $nuevo = $this->concepto($order, 'part', 800);
+        $nuevo = $this->concepto($order, 'part', 689.66);
 
-        $this->assertSame(self::PENDIENTE_800, $this->estado($order)['pendiente_autorizacion']);
+        $this->assertSame(800.01, $this->estado($order)['pendiente_autorizacion']);
 
-        $this->autorizar($order, Quote::KIND_ADICIONAL, 800);
+        $this->autorizar($order, Quote::KIND_ADICIONAL, 800.01);
 
         $this->assertNotNull($nuevo->fresh()->billed_quote_id);
         $this->assertSame(0.0, $this->estado($order)['pendiente_autorizacion']);
@@ -462,12 +474,11 @@ class FinancialStateA2Test extends TestCase
     public function test_cotizacion_rechazada_no_suma_al_autorizado(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->concepto($order, 'part', 800);
 
         $adicional = app(CreateQuoteAction::class)->execute($order, null, Quote::KIND_ADICIONAL);
-        $adicional->update(['total' => 800]);
         // Preparación: solo una cotización enviada puede rechazarse (flujo real: crear, enviar, rechazar).
         $adicional->markSent();
         $adicional->reject('El cliente no autorizó');
@@ -483,7 +494,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->concepto($order, 'part', 800);
         $this->pagar($admin, $order, 5000);
@@ -504,7 +515,7 @@ class FinancialStateA2Test extends TestCase
     {
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
         $this->pagar($admin, $order, 5000);
         $this->assertTrue((bool) $order->fresh()->is_paid);
@@ -525,7 +536,7 @@ class FinancialStateA2Test extends TestCase
         // secuencialmente que el segundo pago se rechaza cuando el primero agotó el saldo.
         $admin = $this->admin();
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->conceptoIncluido($order, 5000);
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 5000);
 
         $this->pagar($admin, $order, 5000)->assertSessionHasNoErrors();

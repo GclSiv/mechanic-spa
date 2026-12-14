@@ -32,6 +32,7 @@ class Quote extends Model
     /** Versiones de la huella de autorización (COT-03E-R2). V1 histórica; V2 para cotizaciones nuevas. */
     public const HASH_V1 = 1;
     public const HASH_V2 = 2;
+    public const HASH_V3 = 3;
 
     /** La versión de huella solo puede cambiar mientras la cotización es un borrador. */
     protected static function booted(): void
@@ -44,7 +45,7 @@ class Quote extends Model
     }
 
     protected $fillable = [
-        'repair_order_id', 'version', 'kind', 'folio', 'hash_version', 'status', 'tax_rate',
+        'repair_order_id', 'supersedes_quote_id', 'grupo_cotizacion', 'version', 'kind', 'folio', 'hash_version', 'status', 'tax_rate',
         'parts_subtotal', 'labor_subtotal', 'subtotal', 'tax', 'total',
         'valid_until', 'notes', 'sent_at', 'approved_at', 'approval_method',
         'approved_by_name', 'rejected_at', 'rejection_reason',
@@ -69,6 +70,12 @@ class Quote extends Model
     /** Indicador derivado: enviada cuya vigencia ya venció. No se persiste. */
     protected $appends = ['vencida'];
 
+    /** COT-05C: restringe a un presupuesto. Sin grupo, las cotizaciones históricas (grupo NULL). */
+    public function scopeDelGrupo($query, ?string $grupo)
+    {
+        return $grupo === null ? $query->whereNull('grupo_cotizacion') : $query->where('grupo_cotizacion', $grupo);
+    }
+
     public function repairOrder(): BelongsTo
     {
         return $this->belongsTo(RepairOrder::class);
@@ -77,6 +84,12 @@ class Quote extends Model
     public function items(): HasMany
     {
         return $this->hasMany(QuoteItem::class)->orderBy('id');
+    }
+
+    /** COT-05A-R1: cotización enviada que esta revisión sustituye al enviarse. */
+    public function supersedes(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class, 'supersedes_quote_id');
     }
 
     public function isExpired(): bool
@@ -96,8 +109,8 @@ class Quote extends Model
     public function markSent(): void
     {
         DB::transaction(function () {
-            $orden = $this->repairOrder()->firstOrFail();
-            $orden->bloquearParaCambioFinanciero();
+            // COT-05-QA-FINAL: primera lectura bajo bloqueo; el cierre se decide con datos actuales
+            $orden = RepairOrder::bloquearPorId((int) $this->repair_order_id);
 
             if ($orden->estaCerrada()) {
                 throw ValidationException::withMessages(['status' => 'Esta orden ya está cerrada.']);
@@ -111,9 +124,14 @@ class Quote extends Model
 
             $actual->verificarEnviable();
 
+            // COT-05A-R1: una revisión corrige la enviada que enlaza; esa no cuenta como abierta, pero se valida aquí
+            $origen = $actual->origenRevision(self::ENVIADA);
+
             $abierta = static::where('repair_order_id', $actual->repair_order_id)
                 ->where('kind', $actual->kind)
                 ->where('status', self::ENVIADA)
+                ->delGrupo($actual->grupo_cotizacion)
+                ->when($origen !== null, fn ($q) => $q->where('id', '!=', $origen->id))
                 ->get()
                 ->contains(fn (Quote $q) => ! $q->isExpired());
 
@@ -126,6 +144,11 @@ class Quote extends Model
                 'sent_at'     => now(),
                 'valid_until' => PeriodoNegocio::hoyMas(self::VIGENCIA_DIAS),
             ]);
+
+            // COT-05A-R1: sustitución efectiva, atómica con el envío de la revisión y bajo bloqueo
+            if ($origen !== null) {
+                $origen->update(['status' => self::REEMPLAZADA]);
+            }
         });
 
         $this->refresh();
@@ -147,18 +170,29 @@ class Quote extends Model
     private function ejecutarAprobacion(string $method, string $byName, bool $publico): void
     {
         DB::transaction(function () use ($method, $byName, $publico) {
-            $orden = $this->repairOrder()->firstOrFail();
-            $orden->bloquearParaCambioFinanciero();
+            // R1: instancia bajo bloqueo; el estado de cierre se decide con datos actuales
+            // COT-05-QA-FINAL: primera lectura bajo bloqueo; sin snapshot previo al bloqueo de la orden
+            $orden = RepairOrder::bloquearPorId((int) $this->repair_order_id);
 
             $actual = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
             $this->verificarAutorizable($actual, $orden, $publico);
+
+            // COT-05-QA-VISUAL-FIX01: concordancia del nombre con el titular registrado, bajo bloqueo y antes de materializar
+            if ($publico) {
+                $this->verificarTitularPublico($orden, $byName);
+            }
+
             $actual->verificarMaterializable();
+            // FIX04-A: integridad comercial después de los vínculos de conceptos y antes de materializar.
+            $actual->verificarIntegridadComercial();
             app(\App\Actions\Quotes\MaterializarCotizacionAutorizadaAction::class)->ejecutar($actual, $orden);
 
             // A2: un concepto solo puede quedar autorizado en una cotización
             $ids = $actual->items()->whereNotNull('order_item_id')->pluck('order_item_id');
             if ($ids->isNotEmpty()) {
+                // FIX-06: lectura con bloqueo posterior a bloquear la orden; evita decidir con un snapshot obsoleto
                 $facturadoEnOtra = RepairOrderItem::whereIn('id', $ids)
+                    ->lockForUpdate()
                     ->whereNotNull('billed_quote_id')
                     ->where('billed_quote_id', '!=', $actual->id)
                     ->exists();
@@ -195,6 +229,7 @@ class Quote extends Model
             // Solo reemplaza cotizaciones abiertas del mismo tipo: una adicional no cancela a la principal
             static::where('repair_order_id', $actual->repair_order_id)
                 ->where('kind', $actual->kind)
+                ->delGrupo($actual->grupo_cotizacion)
                 ->where('id', '!=', $actual->id)
                 ->whereIn('status', [self::BORRADOR, self::ENVIADA])
                 ->update(['status' => self::REEMPLAZADA]);
@@ -202,6 +237,13 @@ class Quote extends Model
             // Los conceptos aprobados quedan facturados: una adicional posterior ya no los vuelve a incluir
             if ($ids->isNotEmpty()) {
                 RepairOrderItem::whereIn('id', $ids)->update(['billed_quote_id' => $actual->id]);
+            }
+
+            // COT-05B: el tratamiento de IVA de la línea autorizada pasa al concepto de la orden (fuente de los totales)
+            foreach ($actual->items()->whereNotNull('order_item_id')->get() as $linea) {
+                RepairOrderItem::whereKey($linea->order_item_id)->update([
+                    'iva_adicional' => $linea->type === 'labor' ? (bool) $linea->iva_adicional : true,
+                ]);
             }
 
             app(EstadoFinancieroAction::class)->sincronizar($orden);
@@ -219,13 +261,64 @@ class Quote extends Model
             throw ValidationException::withMessages(['items' => 'La cotización no tiene conceptos. Agrega al menos uno antes de enviarla.']);
         }
 
+        $this->verificarTratamientoFiscal();
         $this->verificarMaterializable();
+        // FIX04-A: la integridad comercial se valida tras los vínculos de conceptos, para no enmascarar sus rechazos.
+        $this->verificarIntegridadComercial();
     }
 
     /**
      * COT-03C: las líneas nuevas (sin order_item_id) aún no se materializan al autorizar.
      * Desde COT-03E las líneas nuevas se materializan al autorizar (MaterializarCotizacionAutorizadaAction).
      */
+    /**
+     * FIX-01: la mano de obra con IVA incluido solo puede emitirse o autorizarse con huella V3.
+     * EditarBorradorCotizacionAction ya promueve el borrador; esta comprobación cubre cualquier otra vía.
+     */
+    public function verificarTratamientoFiscal(): void
+    {
+        $version = (int) $this->hash_version;
+
+        if (! in_array($version, [0, self::HASH_V1, self::HASH_V2, self::HASH_V3], true)) {
+            throw ValidationException::withMessages([
+                'status' => 'Versión de huella desconocida. No se puede emitir ni autorizar esta cotización.',
+            ]);
+        }
+
+        $conIvaIncluido = $this->items()->where('type', 'labor')->where('iva_adicional', false)->exists();
+
+        if ($conIvaIncluido && $version !== self::HASH_V3) {
+            throw ValidationException::withMessages([
+                'status' => 'La cotización tiene mano de obra con IVA incluido y debe usar la huella vigente (V3). Crea una nueva cotización para continuar.',
+            ]);
+        }
+    }
+
+    /**
+     * FIX-02 (R2 §7): identidad de la revisión frente a su original. Debe invocarse bajo los bloqueos de la transacción.
+     * Compara orden, tipo, grupo y estado esperado; devuelve la original o null si la cotización no es una revisión.
+     */
+    public function origenRevision(string $estadoEsperado): ?Quote
+    {
+        if ($this->supersedes_quote_id === null) {
+            return null;
+        }
+
+        $origen = static::whereKey($this->supersedes_quote_id)->lockForUpdate()->first();
+
+        if ($origen === null
+            || (int) $origen->repair_order_id !== (int) $this->repair_order_id
+            || $origen->kind !== $this->kind
+            || $origen->grupo_cotizacion !== $this->grupo_cotizacion
+            || $origen->status !== $estadoEsperado) {
+            throw ValidationException::withMessages([
+                'status' => 'La cotización original ya cambió de estado. Elimina esta revisión y crea una nueva corrección.',
+            ]);
+        }
+
+        return $origen;
+    }
+
     public function verificarMaterializable(): void
     {
         $this->verificarVinculos();
@@ -238,7 +331,8 @@ class Quote extends Model
     public function verificarVinculos(): void
     {
         foreach ($this->items()->whereNotNull('order_item_id')->get() as $linea) {
-            $concepto = \App\Models\RepairOrderItem::query()->whereKey($linea->order_item_id)->first();
+            // FIX-06: lectura con bloqueo. Una lectura plana dentro de REPEATABLE READ puede ver el snapshot previo al bloqueo de la orden.
+            $concepto = \App\Models\RepairOrderItem::query()->whereKey($linea->order_item_id)->lockForUpdate()->first();
 
             if ($concepto === null || (int) $concepto->repair_order_id !== (int) $this->repair_order_id) {
                 throw ValidationException::withMessages(['items' => 'Un concepto vinculado no pertenece a esta orden.']);
@@ -291,9 +385,68 @@ class Quote extends Model
      * Huella vigente para la cotización: V2 para las nuevas, V1 para las históricas.
      * Cada cotización conserva la versión con la que se emitió su huella.
      */
+    /**
+     * COT-05B-FIX07-R3: presentación comercial de cotizaciones V3 (borrador, enviada, autorizada). Solo lectura:
+     * no persiste nada y no sustituye los importes financieros, que siguen saliendo de TaxCalculator::desglose().
+     * V1 y V2 conservan su representación histórica (devuelven null).
+     *
+     * @return array{parts_subtotal: float, labor_subtotal: float, subtotal: float, tax_rate: float, tax: float, total: float, total_persistido: float, total_calculado: float, diferencia: float, reconciliado: bool}|null
+     */
+    public function presentacionComercial(): ?array
+    {
+        if ((int) $this->hash_version !== self::HASH_V3) {
+            return null;
+        }
+
+        $this->loadMissing('items');
+
+        $partes = (float) $this->items->where('type', 'part')->sum('subtotal');
+        $lineasMano = $this->items->where('type', 'labor')
+            ->map(fn (QuoteItem $l) => ['amount' => (float) $l->subtotal, 'iva_adicional' => (bool) $l->iva_adicional])
+            ->values()
+            ->all();
+
+        $proyeccion = \App\Support\TaxCalculator::proyeccionComercial($partes, $lineasMano, (float) $this->tax_rate);
+
+        $persistido = round((float) $this->total, 2);
+        $calculado = round((float) $proyeccion['total'], 2);
+        $diferencia = round($persistido - $calculado, 2);
+
+        return array_merge($proyeccion, [
+            'total_persistido' => $persistido,
+            'total_calculado'  => $calculado,
+            'diferencia'       => $diferencia,
+            // Discrepancia real: no se ajustan centavos; el envío y la autorización se bloquean.
+            'reconciliado'     => abs($diferencia) < 0.005,
+        ]);
+    }
+
+    /**
+     * COT-05B-FIX07-R3: integridad comercial. Bloquea envío y autorización de una V3 cuyo total persistido no cuadra
+     * con su presentación. El mensaje es genérico: el detalle técnico se muestra solo en administración.
+     */
+    public function verificarIntegridadComercial(): void
+    {
+        $this->unsetRelation('items');
+        $presentacion = $this->presentacionComercial();
+
+        if ($presentacion === null || $presentacion['reconciliado']) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'status' => 'Esta cotización requiere revisión administrativa antes de continuar.',
+        ]);
+    }
+
     public function snapshotHash(): string
     {
-        return (int) $this->hash_version === self::HASH_V2 ? $this->snapshotHashV2() : $this->snapshotHashV1();
+        return match ((int) $this->hash_version) {
+            self::HASH_V2 => $this->snapshotHashV2(),
+            self::HASH_V3 => $this->snapshotHashV3(),
+            0, self::HASH_V1 => $this->snapshotHashV1(),
+            default => throw new \LogicException("Versión de huella desconocida: {$this->hash_version}."),
+        };
     }
 
     /**
@@ -338,6 +491,48 @@ class Quote extends Model
         return hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
 
+
+    /**
+     * V3 (COT-05B): V2 más el tratamiento de IVA por línea (iva_adicional). Solo para cotizaciones nuevas.
+     * Las huellas V1 y V2 históricas no cambian: su despacho es explícito por hash_version.
+     */
+    public function snapshotHashV3(): string
+    {
+        // La huella se calcula sobre lo persistido, no sobre cambios en memoria pendientes de guardar.
+        if (! $this->exists) {
+            throw new \LogicException('La huella V3 solo se calcula sobre una cotización persistida.');
+        }
+
+        $cabecera = DB::table('quotes')->where('id', $this->id)->first();
+        $lineas = DB::table('quote_items')->where('quote_id', $this->id)->orderBy('id')->get();
+
+        $fecha = $cabecera->valid_until === null ? null : substr((string) $cabecera->valid_until, 0, 10);
+
+        $payload = [
+            'esquema'        => 'cotizacion-huella-v3',
+            'folio'          => (string) $cabecera->folio,
+            'version'        => (int) $cabecera->version,
+            'tax_rate'       => self::decimalCanonico($cabecera->tax_rate),
+            'parts_subtotal' => self::decimalCanonico($cabecera->parts_subtotal),
+            'labor_subtotal' => self::decimalCanonico($cabecera->labor_subtotal),
+            'subtotal'       => self::decimalCanonico($cabecera->subtotal),
+            'tax'            => self::decimalCanonico($cabecera->tax),
+            'total'          => self::decimalCanonico($cabecera->total),
+            'valid_until'    => $fecha,
+            'items'          => $lineas->map(fn ($i) => [
+                'type'        => (string) $i->type,
+                'part_id'     => $i->part_id === null ? null : (int) $i->part_id,
+                'service_id'  => $i->service_id === null ? null : (int) $i->service_id,
+                'description' => (string) $i->description,
+                'quantity'    => self::decimalCanonico($i->quantity),
+                'unit_price'  => self::decimalCanonico($i->unit_price),
+                'subtotal'    => self::decimalCanonico($i->subtotal),
+                'iva_adicional' => (int) $i->iva_adicional === 1,
+            ])->values()->all(),
+        ];
+
+        return hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
 
     /**
      * Representación canónica de un valor decimal con escala fija (por defecto 2). Equivalentes
@@ -438,8 +633,8 @@ class Quote extends Model
     public function reject(?string $reason): void
     {
         DB::transaction(function () use ($reason) {
-            $orden = $this->repairOrder()->firstOrFail();
-            $orden->bloquearParaCambioFinanciero();
+            // COT-05-QA-FINAL: primera lectura bajo bloqueo; el cierre se decide con datos actuales
+            $orden = RepairOrder::bloquearPorId((int) $this->repair_order_id);
 
             if ($orden->estaCerrada()) {
                 throw ValidationException::withMessages(['status' => 'Esta orden ya está cerrada.']);
@@ -470,6 +665,8 @@ class Quote extends Model
             throw ValidationException::withMessages(['status' => 'La cotización no pertenece a esta orden.']);
         }
 
+        $actual->verificarTratamientoFiscal();
+
         if ($orden->estaCerrada()) {
             throw ValidationException::withMessages(['status' => 'Esta orden ya está cerrada.']);
         }
@@ -487,6 +684,43 @@ class Quote extends Model
         if ($actual->status === self::ENVIADA && $actual->isExpired()) {
             throw ValidationException::withMessages([
                 'status' => 'Esta cotización venció el ' . $actual->valid_until->format('d/m/Y') . '. Genera una nueva versión para continuar.',
+            ]);
+        }
+
+        // FIX-02: una revisión solo se autoriza después de enviarse, y únicamente si su original sigue sustituida por ella
+        if ($actual->supersedes_quote_id !== null) {
+            if ($actual->status === self::BORRADOR) {
+                throw ValidationException::withMessages([
+                    'status' => 'La revisión debe enviarse al cliente antes de autorizarse.',
+                ]);
+            }
+
+            $actual->origenRevision(self::REEMPLAZADA);
+        }
+    }
+
+    /**
+     * COT-05-QA-VISUAL-FIX01: el nombre del portal se compara con el titular registrado en el servidor
+     * (cliente de la orden), con el cliente bloqueado para que una modificación concurrente no sea obsoleta.
+     * Ante la falta de titular identificable o de coincidencia, la aceptación se bloquea sin registrar nada.
+     */
+    private function verificarTitularPublico(RepairOrder $orden, string $nombreCapturado): void
+    {
+        $cliente = $orden->client_id !== null
+            ? Client::whereKey($orden->client_id)->lockForUpdate()->first()
+            : null;
+
+        $registrado = \App\Support\ComparacionNombreTitular::nombreRegistrado($cliente);
+
+        if ($registrado === null) {
+            throw ValidationException::withMessages([
+                'nombre' => 'No se pudo identificar al titular de esta orden. Comunícate con el taller para continuar.',
+            ]);
+        }
+
+        if (! \App\Support\ComparacionNombreTitular::coincide($registrado, $nombreCapturado)) {
+            throw ValidationException::withMessages([
+                'nombre' => 'El nombre ingresado no coincide con el titular registrado. Escribe tu nombre completo tal como fue registrado en el taller. Si necesitas ayuda, comunícate con nosotros.',
             ]);
         }
     }

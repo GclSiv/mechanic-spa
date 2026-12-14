@@ -37,6 +37,25 @@ class PaymentQuoteBalanceTest extends TestCase
         return RepairOrder::factory()->create(['tax_rate' => 16]);
     }
 
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
+    /** Mano de obra con IVA incluido: el total del concepto es exactamente el importe indicado. */
+    private function conceptoIncluido(RepairOrder $order, float $total): RepairOrderItem
+    {
+        $item = new RepairOrderItem([
+            'repair_order_id' => $order->id, 'type' => 'labor', 'description' => 'Concepto',
+            'quantity' => 1, 'unit_price' => $total, 'subtotal' => $total,
+        ]);
+        $item->iva_adicional = false;
+        $item->save();
+
+        return $item;
+    }
+
     private function concepto(RepairOrder $order, string $tipo, float $subtotal): RepairOrderItem
     {
         return RepairOrderItem::create([
@@ -49,7 +68,7 @@ class PaymentQuoteBalanceTest extends TestCase
     private function autorizar(RepairOrder $order, string $kind, float $monto): Quote
     {
         $quote = app(CreateQuoteAction::class)->execute($order, null, $kind);
-        $quote->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $quote->total, "El motor debe producir el importe autorizado.");
         $quote->approve('presencial', 'Cliente de prueba');
 
         return $quote->fresh();
@@ -90,9 +109,9 @@ class PaymentQuoteBalanceTest extends TestCase
     private function escenarioObservado(): array
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', 1500); // base sin IVA: 1500 + IVA adicional 16 % = 1740
         $a = $this->autorizar($order, Quote::KIND_PRINCIPAL, 1740.00);
-        $this->concepto($order, 'part', 400); // trabajo nuevo, sin autorizar
+        $this->concepto($order, 'part', $this->base(481.40)); // trabajo nuevo, sin autorizar
         $b = $this->autorizar($order, Quote::KIND_ADICIONAL, 481.40);
         $this->pagar($order, 191.40);           // anticipo general (quote_id null)
         $this->pagar($order, 481.40, $b->id);   // pago asociado a B
@@ -134,9 +153,9 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_pago_asociado_a_cotizacion_liquidada_se_rechaza(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $a = $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
-        $this->concepto($order, 'part', 400);
+        $this->conceptoIncluido($order, 500);
         $this->autorizar($order, Quote::KIND_ADICIONAL, 500.00);
         $this->pagar($order, 1000.00, $a->id); // A queda liquidada; B sigue debiendo
 
@@ -150,9 +169,9 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_pago_asociado_superior_al_saldo_de_la_cotizacion_se_rechaza_aunque_haya_saldo_global(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $a = $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
-        $this->concepto($order, 'part', 2000);
+        $this->concepto($order, 'part', $this->base(2000));
         $this->autorizar($order, Quote::KIND_ADICIONAL, 2000.00);
 
         // Saldo global 3,000, pero la cotización A solo tiene 1,000 de saldo de referencia
@@ -165,7 +184,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_pago_general_puede_llegar_hasta_el_saldo_global(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
 
         $this->registrar($order, 1000.01)->assertSessionHasErrors('amount');
@@ -176,11 +195,11 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_cotizacion_de_otra_orden_no_se_admite(): void
     {
         $otra = $this->orden();
-        $this->concepto($otra, 'labor', 500);
+        $this->conceptoIncluido($otra, 500);
         $ajena = $this->autorizar($otra, Quote::KIND_PRINCIPAL, 500.00);
 
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
 
         $this->registrar($order, 10.00, $ajena->id)->assertSessionHasErrors('quote_id');
@@ -189,7 +208,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_cotizacion_no_aprobada_no_admite_pagos_asociados(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
         $enviada = $this->cotizacion($order, Quote::KIND_ADICIONAL, Quote::ENVIADA, 300.00);
 
@@ -199,7 +218,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_dos_principales_aprobadas_no_se_pueden_obtener_por_aprobacion(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
         $segunda = $this->cotizacion($order, Quote::KIND_PRINCIPAL, Quote::ENVIADA, 500.00);
 
@@ -211,7 +230,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_no_se_puede_crear_principal_si_ya_hay_una_aprobada(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
 
         $this->expectException(ValidationException::class);
@@ -221,7 +240,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_principal_reemplazada_no_aumenta_la_autorizacion(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
         $this->cotizacion($order, Quote::KIND_PRINCIPAL, Quote::REEMPLAZADA, 999.00);
 
@@ -231,7 +250,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_cotizacion_rechazada_no_aumenta_la_autorizacion(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
         $this->cotizacion($order, Quote::KIND_ADICIONAL, Quote::RECHAZADA, 500.00);
 
@@ -241,7 +260,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_anticipo_previo_a_la_autorizacion_queda_como_excedente_sin_saldo(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->pagar($order, 1200.00); // sin autorización todavía: se admite
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
 
@@ -254,11 +273,11 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_pagos_de_una_orden_no_compensan_el_saldo_de_otra(): void
     {
         $uno = $this->orden();
-        $this->concepto($uno, 'labor', 1000);
+        $this->concepto($uno, 'labor', $this->base(1000));
         $this->autorizar($uno, Quote::KIND_PRINCIPAL, 1000.00);
 
         $dos = $this->orden();
-        $this->concepto($dos, 'labor', 800);
+        $this->conceptoIncluido($dos, 800);
         $this->autorizar($dos, Quote::KIND_PRINCIPAL, 800.00);
         $this->pagar($dos, 500.00);
 
@@ -269,7 +288,7 @@ class PaymentQuoteBalanceTest extends TestCase
     public function test_trabajo_pendiente_de_autorizar_bloquea_la_entrega(): void
     {
         $order = $this->orden();
-        $this->concepto($order, 'labor', 1000);
+        $this->concepto($order, 'labor', $this->base(1000));
         $this->autorizar($order, Quote::KIND_PRINCIPAL, 1000.00);
         $this->pagar($order, 1000.00);
         $this->concepto($order, 'part', 200); // sin autorizar

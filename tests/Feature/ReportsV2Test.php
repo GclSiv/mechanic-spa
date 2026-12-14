@@ -64,6 +64,17 @@ class ReportsV2Test extends TestCase
         ]);
     }
 
+    /** Mano de obra con IVA incluido: el total del concepto es exactamente el importe indicado. */
+    private function conceptoIncluido(RepairOrder $orden, float $total): void
+    {
+        $item = new RepairOrderItem([
+            'repair_order_id' => $orden->id, 'type' => 'labor', 'description' => 'Trabajo',
+            'quantity' => 1, 'unit_price' => $total, 'subtotal' => $total,
+        ]);
+        $item->iva_adicional = false; // el precio capturado ya incluye IVA
+        $item->save();
+    }
+
     private function concepto(RepairOrder $orden, float $subtotal, string $tipo = 'labor'): void
     {
         RepairOrderItem::create([
@@ -73,10 +84,16 @@ class ReportsV2Test extends TestCase
     }
 
     /** Cotización aprobada con importe autorizado fijo (snapshot A2). */
+    /** Precio base (sin IVA) cuyo total con IVA adicional del 16 % es el importe indicado. */
+    private function base(float $total): float
+    {
+        return round($total / 1.16, 2);
+    }
+
     private function autorizar(RepairOrder $orden, float $monto): Quote
     {
         $quote = app(CreateQuoteAction::class)->execute($orden, null, Quote::KIND_PRINCIPAL);
-        $quote->update(['total' => $monto]);
+        $this->assertSame($monto, (float) $quote->total, "El motor debe producir el importe autorizado.");
         $quote->approve('presencial', 'Cliente de prueba');
 
         return $quote->fresh();
@@ -138,7 +155,7 @@ class ReportsV2Test extends TestCase
     public function test_ingresos_usan_pagos_reales_del_periodo(): void
     {
         $orden = $this->orden('reparado');
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $cotizacion = $this->autorizar($orden, 1000);
         $this->pago($orden, 300, Carbon::create(2026, 11, 10, 12), $cotizacion);
         $this->pago($orden, 200, Carbon::create(2026, 11, 20, 12), $cotizacion);
@@ -153,7 +170,7 @@ class ReportsV2Test extends TestCase
     public function test_cotizacion_aprobada_sin_pago_no_genera_ingreso(): void
     {
         $orden = $this->orden('reparado');
-        $this->concepto($orden, 1000);
+        $this->concepto($orden, $this->base(1000));
         $this->autorizar($orden, 1000);
 
         $this->reporte()->assertInertia(fn ($page) => $page
@@ -221,7 +238,7 @@ class ReportsV2Test extends TestCase
     public function test_saldo_nunca_es_negativo(): void
     {
         $orden = $this->orden('reparado');
-        $this->concepto($orden, 500);
+        $this->conceptoIncluido($orden, 500);
         $cotizacion = $this->autorizar($orden, 500);
         $this->pago($orden, 800, Carbon::create(2026, 11, 10, 12), $cotizacion);
 

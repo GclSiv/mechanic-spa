@@ -22,9 +22,9 @@ class CreateQuoteAction
 
     public function __construct(private CalculateOrderTotalsAction $calculator) {}
 
-    public function execute(RepairOrder $order, ?string $notes = null, string $kind = Quote::KIND_PRINCIPAL, bool $borradorVacio = false): Quote
+    public function execute(RepairOrder $order, ?string $notes = null, string $kind = Quote::KIND_PRINCIPAL, bool $borradorVacio = false, ?string $grupo = null): Quote
     {
-        return DB::transaction(function () use ($order, $notes, $kind, $borradorVacio) {
+        return DB::transaction(function () use ($order, $notes, $kind, $borradorVacio, $grupo) {
             // Mismo bloqueo que Quote::approve(): la creación no compite con una aprobación ni con un pago
             $order->bloquearParaCambioFinanciero();
             $order->load('items');
@@ -38,6 +38,7 @@ class CreateQuoteAction
             $enviadas = Quote::where('repair_order_id', $order->id)
                 ->where('kind', $kind)
                 ->where('status', Quote::ENVIADA)
+                ->delGrupo($grupo)
                 ->get();
 
             if ($enviadas->contains(fn (Quote $q) => ! $q->isExpired())) {
@@ -97,17 +98,22 @@ class CreateQuoteAction
             $breakdown = $this->calculator->execute($order);
 
             if ($borradorVacio || $kind === Quote::KIND_ADICIONAL) {
-                $breakdown = TaxCalculator::compute(
+                $breakdown = TaxCalculator::desglose(
                     (float) $items->where('type', 'part')->sum('subtotal'),
-                    (float) $items->where('type', 'labor')->sum('subtotal'),
+                    $items->where('type', 'labor')
+                        ->map(fn ($i) => ['amount' => (float) $i->subtotal, 'iva_adicional' => (bool) $i->iva_adicional])
+                        ->values()
+                        ->all(),
                     (float) $breakdown['tax_rate'],
                 );
             }
 
             // Un borrador anterior del mismo tipo deja de tener sentido al crear uno nuevo
+            // COT-05C: solo dentro del mismo presupuesto. Un presupuesto independiente nuevo no reemplaza borradores ajenos.
             Quote::where('repair_order_id', $order->id)
                 ->where('kind', $kind)
                 ->where('status', Quote::BORRADOR)
+                ->delGrupo($grupo)
                 ->update(['status' => Quote::REEMPLAZADA]);
 
             // Sustitución de la enviada vencida: su estado cambia, pero conserva sent_at, valid_until y evidencias
@@ -123,7 +129,7 @@ class CreateQuoteAction
                 'kind'            => $kind,
                 'folio'           => $base . '-' . $letra . $version,
                 'status'          => Quote::BORRADOR,
-                'hash_version'    => Quote::HASH_V2,
+                'hash_version'    => Quote::HASH_V3,
                 'tax_rate'        => $breakdown['tax_rate'],
                 'parts_subtotal'  => $breakdown['parts_subtotal'],
                 'labor_subtotal'  => $breakdown['labor_subtotal'],
@@ -133,6 +139,7 @@ class CreateQuoteAction
                 // Sin vigencia hasta el primer envío para autorización (Quote::markSent)
                 'valid_until'     => null,
                 'notes'           => $notes,
+                'grupo_cotizacion' => $grupo,
             ]);
 
             foreach ($items as $item) {
@@ -145,6 +152,7 @@ class CreateQuoteAction
                     'quantity'      => $item->quantity,
                     'unit_price'    => $item->unit_price,
                     'subtotal'      => $item->subtotal,
+                    'iva_adicional' => $item->type === 'labor' ? (bool) $item->iva_adicional : true,
                 ]);
             }
 

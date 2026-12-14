@@ -69,6 +69,30 @@ class EditarBorradorCotizacionAction
     }
 
     /**
+     * COT-05B: cambia solo el tratamiento de IVA de una línea de mano de obra de un borrador. Vale también para
+     * líneas vinculadas: el concepto de la orden recibe este valor al autorizarse, no antes.
+     */
+    public function cambiarTratamientoIva(Quote $quote, QuoteItem $linea, bool $ivaAdicional): QuoteItem
+    {
+        return DB::transaction(function () use ($quote, $linea, $ivaAdicional) {
+            $actual = $this->bloquearBorrador($quote);
+
+            $bloqueada = QuoteItem::whereKey($linea->id)->lockForUpdate()->firstOrFail();
+            abort_unless((int) $bloqueada->quote_id === (int) $actual->id, 404);
+
+            if ($bloqueada->type !== 'labor') {
+                throw ValidationException::withMessages(['iva_adicional' => 'El tratamiento de IVA solo aplica a mano de obra.']);
+            }
+
+            $bloqueada->update(['iva_adicional' => $ivaAdicional]);
+
+            $this->recalcular($actual);
+
+            return $bloqueada->refresh();
+        });
+    }
+
+    /**
      * COT-03C-QA01: las líneas vinculadas a conceptos de la orden son de solo lectura en esta etapa.
      * Editarlas o quitarlas desincronizaría la cotización del concepto que representa (A2 y COT-03E).
      */
@@ -79,6 +103,34 @@ class EditarBorradorCotizacionAction
                 'linea' => 'Este concepto está vinculado a un concepto de la orden y no puede modificarse ni quitarse en esta etapa. Ajusta el concepto de la orden para cambiarlo.',
             ]);
         }
+    }
+
+    /**
+     * FIX02-B-B02: notas comerciales visibles para el cliente. Solo se editan en borradores; una cotización
+     * enviada, aprobada, rechazada o reemplazada conserva sus notas. Las notas no forman parte de los hashes
+     * de integridad (no cambian importes ni snapshot), por eso su edición no altera la verificación.
+     */
+    public function actualizarNotas(Quote $quote, ?string $notas): Quote
+    {
+        return DB::transaction(function () use ($quote, $notas) {
+            $actual = $this->bloquearBorrador($quote);
+
+            $actual->update(['notes' => self::normalizarNotas($notas)]);
+
+            return $actual->refresh();
+        });
+    }
+
+    /** Normaliza saltos de línea, recorta espacios y convierte cadena vacía en null. */
+    public static function normalizarNotas(?string $notas): ?string
+    {
+        if ($notas === null) {
+            return null;
+        }
+
+        $limpio = trim(str_replace(["\r\n", "\r"], "\n", $notas));
+
+        return $limpio === '' ? null : $limpio;
     }
 
     /**
@@ -105,10 +157,27 @@ class EditarBorradorCotizacionAction
     }
 
     /**
+     * COT-05B: el tratamiento de IVA solo existe en mano de obra. Las refacciones quedan siempre con IVA adicional.
+     * Si la petición no trae la casilla, se conserva el valor actual de la línea.
+     */
+    private function atributos(array $datos): array
+    {
+        $atributos = $this->atributosBase($datos);
+
+        if ($atributos['type'] === 'part') {
+            $atributos['iva_adicional'] = true;
+        } elseif (array_key_exists('iva_adicional', $datos)) {
+            $atributos['iva_adicional'] = filter_var($datos['iva_adicional'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $atributos;
+    }
+
+    /**
      * Convierte la entrada en atributos de QuoteItem. Nunca toca inventario: part_id solo identifica
      * la refacción; la existencia no se consulta ni se descuenta.
      */
-    private function atributos(array $datos): array
+    private function atributosBase(array $datos): array
     {
         $tipo = $datos['type'];
         $esRefaccion = $tipo === 'part';
@@ -150,11 +219,21 @@ class EditarBorradorCotizacionAction
     private function recalcular(Quote $quote): void
     {
         $partes = (float) $quote->items()->where('type', 'part')->sum('subtotal');
-        $mano = (float) $quote->items()->where('type', 'labor')->sum('subtotal');
+        $lineasMano = $quote->items()->where('type', 'labor')->get(['subtotal', 'iva_adicional'])
+            ->map(fn (QuoteItem $l) => ['amount' => (float) $l->subtotal, 'iva_adicional' => (bool) $l->iva_adicional])
+            ->values()
+            ->all();
 
-        $desglose = TaxCalculator::compute($partes, $mano, (float) $quote->tax_rate);
+        $desglose = TaxCalculator::desglose($partes, $lineasMano, (float) $quote->tax_rate);
+
+        // FIX-01: un borrador V1/V2 que incorpore IVA incluido en mano de obra pasa a V3 en la misma transacción
+        $conIvaIncluido = collect($lineasMano)->contains(fn (array $l) => ! $l['iva_adicional']);
+        $hashVersion = $conIvaIncluido && (int) $quote->hash_version < Quote::HASH_V3
+            ? Quote::HASH_V3
+            : $quote->hash_version;
 
         $quote->update([
+            'hash_version'   => $hashVersion,
             'parts_subtotal' => $desglose['parts_subtotal'],
             'labor_subtotal' => $desglose['labor_subtotal'],
             'subtotal' => $desglose['subtotal'],
